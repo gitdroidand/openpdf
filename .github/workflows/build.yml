@@ -1,0 +1,60 @@
+name: Build and Test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.0
+          arch: win64_msvc2022_64
+          modules: qtimageformats
+      - uses: lukka/get-cmake@latest
+      - uses: lukka/get-ninja@latest
+      - name: Configure
+        run: cmake -S . -B build/windows-msvc-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$env{Qt6_DIR}" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+      - name: Build
+        run: cmake --build build/windows-msvc-release --parallel
+      - name: Test
+        run: ctest --test-dir build/windows-msvc-release --output-on-failure
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.0
+          arch: linux_gcc_64
+      - uses: lukka/get-cmake@latest
+      - uses: lukka/get-ninja@latest
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0 libegl1-mesa
+      - name: Configure
+        run: cmake -S . -B build/linux-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$Qt6_DIR"
+      - name: Build
+        run: cmake --build build/linux-release --parallel
+      - name: Test
+        run: ctest --test-dir build/linux-release --output-on-failure
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: 6.12.0
+          arch: mac
+      - uses: lukka/get-cmake@latest
+      - uses: lukka/get-ninja@latest
+      - name: Configure
+        run: cmake -S . -B build/macos-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$Qt6_DIR"
+      - name: Build
+        run: cmake --build build/macos-release --parallel
+      - name: Test
+        run: ctest --test-dir build/macos-release --output-on-failure

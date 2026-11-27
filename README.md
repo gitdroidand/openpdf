@@ -1,0 +1,78 @@
+# OpenPDF Suite
+
+Professional PDF Reader and Document Workspace built with C++23, Qt 6 Widgets, CMake, and Ninja.
+
+## Current Status
+
+- Modular monolith architecture with independent core, domain, engine, rendering, infrastructure, workspace, application, UI, and executable modules.
+- PDFium is integrated behind `IPdfEngine`/`IPdfDocument`/`IPdfPage` abstractions.
+- Qt 6 Widgets provides the desktop UI and theme system.
+- SQLite through Qt SQL persists library entries, reading positions, and bookmarks.
+- Page rendering uses a background worker scheduler and memory-bounded LRU cache.
+
+## Architecture Summary
+
+```text
+Qt UI -> Application -> Engine Abstraction -> PDFium Adapter -> PDFium DLL
+                    -> Library/Workspace
+                    -> SQLite Repository
+                    -> Render Cache/Scheduler
+```
+
+Detailed module and runtime descriptions are available in:
+
+- `docs/architecture/overview.md`
+- `docs/architecture/pdf-engine.md`
+- `docs/licensing/dependencies.md`
+
+## Build
+
+The project is cross-platform. Set `CMAKE_PREFIX_PATH` to the Qt installation/prefix for the active platform.
+
+### Windows - local MinGW
+
+```powershell
+$env:CMAKE_PREFIX_PATH="C:/Qt/6.12.0/mingw_64"
+$env:PATH="C:/Qt/Tools/mingw1310_64/bin;$env:PATH"
+cmake --preset mingw64-debug
+cmake --build --preset mingw64-debug
+ctest --preset mingw64-debug --output-on-failure
+```
+
+Portable preset names are `windows-mingw64-debug`, `windows-mingw64-release`, `linux-debug`, `linux-release`, `macos-debug`, and `macos-release`.
+
+### Linux
+
+```bash
+export CMAKE_PREFIX_PATH=/path/to/qt6
+cmake --preset linux-debug
+cmake --build --preset linux-debug
+ctest --preset linux-debug --output-on-failure
+```
+
+### macOS
+
+```bash
+export CMAKE_PREFIX_PATH=/path/to/qt6
+cmake --preset macos-debug
+cmake --build --preset macos-debug
+ctest --preset macos-debug --output-on-failure
+```
+
+GitHub Actions builds the project on Windows, Linux, and macOS for every push and pull request. Workflow definitions are in `.github/workflows/build.yml`.
+
+## Test
+
+```powershell
+ctest --preset mingw64-debug --output-on-failure
+```
+
+The suite contains:
+
+- Unit tests for core types, layout, cache, and scheduler behavior.
+- Integration tests for real PDFium operations and SQLite/library workflows.
+- UI tests for launch and theme behavior.
+
+## PDFium Dependency
+
+The project uses the pinned `bblanchon/pdfium-binaries` release `chromium/8179` (`160.0.8179.0`) for Windows x64. PDFium is dynamically linked and deployed at build time together with required Qt and MinGW runtime dependencies.
