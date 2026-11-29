@@ -18,12 +18,15 @@ env:
 
 jobs:
   # ============================================================
-  # WINDOWS - Qt 6 + MinGW + PDFium
+  # WINDOWS - Qt 6.11.3 + MinGW + PDFium
   # ============================================================
 
   windows:
     name: Windows x64 (MinGW)
     runs-on: windows-latest
+
+    env:
+      WINDOWS_QT_VERSION: "6.11.3"
 
     defaults:
       run:
@@ -39,26 +42,32 @@ jobs:
       - uses: lukka/get-cmake@latest
 
       # --------------------------------------------------------
-      # Qt + MinGW via aqtinstall (direct, so errors are visible)
+      # aqtinstall
       # --------------------------------------------------------
 
       - name: Install aqtinstall
         run: |
+          $ErrorActionPreference = "Stop"
+
           python -m pip install --upgrade pip
           python -m pip install --upgrade aqtinstall pefile
           python -m aqt version
 
-      - name: Show what aqt offers for this Qt version
+      - name: Show available Qt versions (diagnostic)
         continue-on-error: true
         run: |
-          python -m aqt list-qt windows desktop --arch $env:QT_VERSION
+          python -m aqt list-qt windows desktop --arch $env:WINDOWS_QT_VERSION
           python -m aqt list-tool windows desktop
 
-            - name: Install Qt
+      # --------------------------------------------------------
+      # Qt
+      # --------------------------------------------------------
+
+      - name: Install Qt
         run: |
           $ErrorActionPreference = "Stop"
 
-          $qtVersion = "6.11.3"
+          $qtVersion = $env:WINDOWS_QT_VERSION
 
           python -m aqt install-qt windows desktop $qtVersion win64_mingw `
               -m qtimageformats -O C:\Qt
@@ -75,6 +84,10 @@ jobs:
 
           Add-Content $env:GITHUB_ENV "QT_ROOT_DIR=$qtRoot"
           Add-Content $env:GITHUB_PATH "$qtRoot\bin"
+
+      # --------------------------------------------------------
+      # MinGW
+      # --------------------------------------------------------
 
       - name: Install MinGW toolchain
         run: |
