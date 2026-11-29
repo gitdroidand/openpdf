@@ -54,18 +54,20 @@ jobs:
           python -m aqt list-qt windows desktop --arch $env:QT_VERSION
           python -m aqt list-tool windows desktop
 
-      - name: Install Qt
+            - name: Install Qt
         run: |
           $ErrorActionPreference = "Stop"
 
-          python -m aqt install-qt windows desktop $env:QT_VERSION win64_mingw `
+          $qtVersion = "6.11.3"
+
+          python -m aqt install-qt windows desktop $qtVersion win64_mingw `
               -m qtimageformats -O C:\Qt
 
           if ($LASTEXITCODE -ne 0) {
               throw "aqt install-qt failed with exit code $LASTEXITCODE."
           }
 
-          $qtRoot = "C:\Qt\$env:QT_VERSION\mingw_64"
+          $qtRoot = "C:\Qt\$qtVersion\mingw_64"
 
           if (!(Test-Path "$qtRoot\bin\Qt6Core.dll")) {
               throw "Qt6Core.dll not found in $qtRoot"
