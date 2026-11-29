@@ -30,6 +30,7 @@ find_package(Qt6 REQUIRED COMPONENTS
     Svg
     Sql
     Concurrent
+    Network
     Test
 )
 
@@ -42,6 +43,7 @@ add_subdirectory(src/domain)
 add_subdirectory(src/engine)
 add_subdirectory(src/rendering)
 add_subdirectory(src/infrastructure)
+add_subdirectory(src/platform)
 add_subdirectory(src/workspace)
 add_subdirectory(src/application)
 add_subdirectory(ui)

@@ -34,6 +34,7 @@ public:
     void focusSearch();
     void setLeftPanelVisible(bool visible);
     void setRightPanelVisible(bool visible);
+    [[nodiscard]] const std::filesystem::path& filePath() const noexcept { return filePath_; }
 
 signals:
     void homeRequested();

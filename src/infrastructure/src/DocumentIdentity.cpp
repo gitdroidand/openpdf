@@ -6,7 +6,8 @@
 namespace openpdf::infrastructure {
 
 core::Result<std::string> DocumentIdentity::computeId(const std::filesystem::path& filePath) {
-    QFileInfo info(QString::fromStdString(filePath.string()));
+    const QString path = QString::fromStdU16String(filePath.u16string());
+    QFileInfo info(path);
     if (!info.exists() || !info.isFile()) {
         return std::unexpected(core::Error::make(
             core::ErrorCode::FileNotFound,

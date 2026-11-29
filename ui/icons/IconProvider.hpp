@@ -23,7 +23,18 @@ enum class AppIcon {
     Fullscreen,
     Theme,
     PanelLeft,
-    PanelRight
+    PanelRight,
+    Document,
+    Pin,
+    Grid,
+    List,
+    Info,
+    Delete,
+    Remove,
+    SortAscending,
+    SortDescending,
+    More,
+    FolderPlus
 };
 
 class IconProvider {

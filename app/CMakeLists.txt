@@ -13,6 +13,7 @@ target_link_libraries(OpenPDFSuite
         openpdf_infrastructure
         openpdf_workspace
         openpdf_application
+        openpdf_platform
         openpdf_ui
         Qt6::Widgets
 )

@@ -1,5 +1,6 @@
 add_library(openpdf_workspace STATIC
     src/LibraryService.cpp
+    include/openpdf/workspace/LibraryService.hpp
 )
 
 target_include_directories(openpdf_workspace

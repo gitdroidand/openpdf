@@ -21,7 +21,9 @@ enum class ErrorCode {
     OutOfMemory,
     Cancelled,
     DatabaseError,
-    IoError
+    IoError,
+    NotSupported,
+    PermissionDenied
 };
 
 struct Error {

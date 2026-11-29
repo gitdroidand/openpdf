@@ -1,6 +1,9 @@
 add_library(openpdf_ui STATIC
     themes/ThemeManager.cpp
     icons/IconProvider.cpp
+    library/LibraryModel.cpp
+    library/LibraryDelegates.cpp
+    library/DocumentInfoDialog.cpp
     home/HomeScreen.cpp
     reader/DocumentCanvas.cpp
     reader/ReaderView.cpp
@@ -20,6 +23,7 @@ target_link_libraries(openpdf_ui
         openpdf_rendering
         openpdf_workspace
         openpdf_infrastructure
+        openpdf_platform
         Qt6::Core
         Qt6::Gui
         Qt6::Widgets

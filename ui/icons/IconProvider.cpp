@@ -45,6 +45,28 @@ const char* svgBodyFor(AppIcon id) {
         return R"(<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>)";
     case AppIcon::PanelRight:
         return R"(<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>)";
+    case AppIcon::Document:
+        return R"(<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h6"/>)";
+    case AppIcon::Pin:
+        return R"(<path d="M9 3h6l-1 7 4 4v3H6v-3l4-4z"/><path d="M12 17v4"/>)";
+    case AppIcon::Grid:
+        return R"(<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>)";
+    case AppIcon::List:
+        return R"(<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>)";
+    case AppIcon::Info:
+        return R"(<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>)";
+    case AppIcon::Delete:
+        return R"(<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/>)";
+    case AppIcon::Remove:
+        return R"(<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/><path d="M10 11l4 4M14 11l-4 4"/>)";
+    case AppIcon::SortAscending:
+        return R"(<path d="M7 4v16M3 8l4-4 4 4M13 6h8M13 12h6M13 18h4"/>)";
+    case AppIcon::SortDescending:
+        return R"(<path d="M7 20V4M3 16l4 4 4-4M13 6h8M13 12h6M13 18h4"/>)";
+    case AppIcon::More:
+        return R"(<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>)";
+    case AppIcon::FolderPlus:
+        return R"(<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 10v6M9 13h6"/>)";
     }
     return "";
 }

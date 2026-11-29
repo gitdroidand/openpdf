@@ -98,6 +98,53 @@ QString ThemeManager::buildStylesheet() const {
             border: none;
             font-weight: 600;
         }
+        QToolButton#PrimaryButton {
+            background-color: %9;
+            color: %10;
+            border: none;
+            font-weight: 600;
+            padding: 5px 12px;
+        }
+        QProgressBar {
+            background-color: %3;
+            border: 1px solid %7;
+            border-radius: 4px;
+        }
+        QProgressBar::chunk {
+            background-color: %9;
+            border-radius: 3px;
+        }
+        QMenu {
+            background-color: %2;
+            color: %5;
+            border: 1px solid %7;
+            padding: 4px;
+        }
+        QMenu::item {
+            padding: 6px 24px 6px 10px;
+            border-radius: 4px;
+        }
+        QMenu::item:selected {
+            background-color: %4;
+        }
+        QMenu::separator {
+            height: 1px;
+            background-color: %7;
+            margin: 4px 8px;
+        }
+        QMenuBar {
+            background-color: %1;
+            color: %5;
+        }
+        QMenuBar::item:selected {
+            background-color: %3;
+            border-radius: 4px;
+        }
+        QListView {
+            background: transparent;
+            border: none;
+            outline: none;
+        }
         QLineEdit, QSpinBox, QComboBox {
             background-color: %2;
             color: %5;

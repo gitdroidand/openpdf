@@ -45,13 +45,16 @@ core::Result<OpenedDocumentSession> DocumentService::openDocument(
     }
 
     const auto meta = (*docRes)->metadata();
-    (void)library_->registerFile(filePath, meta.title, (*docRes)->pageCount(), true);
+    std::string documentId = *idRes;
+    if (auto registered = library_->registerDocument(filePath, meta, true, *docRes); registered.has_value()) {
+        documentId = registered->documentId;
+    }
 
-    auto posRes = repo_->loadReadingPosition(*idRes);
+    auto posRes = repo_->loadReadingPosition(documentId);
     std::optional<domain::ReadingPosition> lastPos = posRes.has_value() ? *posRes : std::nullopt;
 
     return OpenedDocumentSession{
-        *idRes,
+        documentId,
         filePath,
         std::move(*docRes),
         std::move(lastPos)

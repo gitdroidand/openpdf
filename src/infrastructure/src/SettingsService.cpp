@@ -2,8 +2,8 @@
 
 namespace openpdf::infrastructure {
 
-SettingsService::SettingsService()
-    : settings_("OpenPDFSuite", "OpenPDFSuite") {}
+SettingsService::SettingsService(const QString& organization, const QString& application)
+    : settings_(organization, application) {}
 
 core::ThemeMode SettingsService::themeMode() const {
     const int val = settings_.value("ui/themeMode", static_cast<int>(core::ThemeMode::Dark)).toInt();
@@ -58,6 +58,46 @@ void SettingsService::setIndexedFolders(const std::vector<std::string>& folders)
         list.append(QString::fromStdString(f));
     }
     settings_.setValue("library/indexedFolders", list);
+}
+
+domain::LibraryViewMode SettingsService::libraryViewMode() const {
+    const int value = settings_.value("library/viewMode", static_cast<int>(domain::LibraryViewMode::Grid)).toInt();
+    return value == static_cast<int>(domain::LibraryViewMode::List)
+               ? domain::LibraryViewMode::List
+               : domain::LibraryViewMode::Grid;
+}
+
+void SettingsService::setLibraryViewMode(domain::LibraryViewMode mode) {
+    settings_.setValue("library/viewMode", static_cast<int>(mode));
+}
+
+domain::LibrarySortCriteria SettingsService::librarySortCriteria() const {
+    const int value = settings_.value("library/sortCriteria", static_cast<int>(domain::LibrarySortCriteria::DateAdded)).toInt();
+    if (value < static_cast<int>(domain::LibrarySortCriteria::Name) ||
+        value > static_cast<int>(domain::LibrarySortCriteria::PageCount)) {
+        return domain::LibrarySortCriteria::DateAdded;
+    }
+    return static_cast<domain::LibrarySortCriteria>(value);
+}
+
+void SettingsService::setLibrarySortCriteria(domain::LibrarySortCriteria criteria) {
+    settings_.setValue("library/sortCriteria", static_cast<int>(criteria));
+}
+
+bool SettingsService::librarySortAscending() const {
+    return settings_.value("library/sortAscending", false).toBool();
+}
+
+void SettingsService::setLibrarySortAscending(bool ascending) {
+    settings_.setValue("library/sortAscending", ascending);
+}
+
+bool SettingsService::pdfHandlerRegistrationAttempted() const {
+    return settings_.value("platform/pdfHandlerRegistrationAttempted", false).toBool();
+}
+
+void SettingsService::setPdfHandlerRegistrationAttempted(bool attempted) {
+    settings_.setValue("platform/pdfHandlerRegistrationAttempted", attempted);
 }
 
 } // namespace openpdf::infrastructure

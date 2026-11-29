@@ -26,9 +26,18 @@ public:
     [[nodiscard]] core::Result<std::vector<domain::LibraryEntry>> allLibraryEntries() const;
     [[nodiscard]] core::Result<std::vector<domain::LibraryEntry>> recentDocuments(int limit = 20) const;
     [[nodiscard]] core::Result<std::vector<domain::LibraryEntry>> pinnedDocuments() const;
+    [[nodiscard]] core::Result<std::optional<domain::LibraryEntry>> libraryEntry(const std::string& documentId) const;
     [[nodiscard]] core::VoidResult setPinned(const std::string& documentId, bool pinned);
     [[nodiscard]] core::VoidResult setAvailability(const std::string& documentId, bool available);
+    [[nodiscard]] core::VoidResult setThumbnailRef(const std::string& documentId, const std::string& thumbnailRef);
+    [[nodiscard]] core::VoidResult setLastReadPage(const std::string& documentId, int pageIndex);
+    [[nodiscard]] core::VoidResult setFolderRoot(const std::string& documentId, const std::string& folderRoot);
     [[nodiscard]] core::VoidResult removeLibraryEntry(const std::string& documentId);
+
+    // Registered folders
+    [[nodiscard]] core::VoidResult addIndexedFolder(const std::string& path);
+    [[nodiscard]] core::VoidResult removeIndexedFolder(const std::string& path);
+    [[nodiscard]] core::Result<std::vector<std::string>> indexedFolders() const;
 
     // Reading positions
     [[nodiscard]] core::VoidResult saveReadingPosition(const domain::ReadingPosition& pos);
@@ -40,6 +49,11 @@ public:
     [[nodiscard]] core::Result<std::vector<domain::Bookmark>> bookmarksForDocument(const std::string& documentId) const;
 
 private:
+    [[nodiscard]] core::VoidResult ensureColumn(
+        const char* table,
+        const char* column,
+        const char* definition);
+
     std::filesystem::path dbPath_;
     std::string connectionName_;
 };

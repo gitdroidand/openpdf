@@ -3,6 +3,7 @@
 #include "home/HomeScreen.hpp"
 #include "openpdf/application/DocumentService.hpp"
 #include "openpdf/infrastructure/SettingsService.hpp"
+#include "openpdf/platform/PlatformServices.hpp"
 #include "openpdf/rendering/RenderCache.hpp"
 #include "openpdf/rendering/RenderScheduler.hpp"
 #include "openpdf/workspace/LibraryService.hpp"
@@ -23,10 +24,13 @@ public:
         std::shared_ptr<rendering::RenderCache> renderCache,
         std::shared_ptr<rendering::RenderScheduler> renderScheduler,
         ThemeManager* themeManager,
+        platform::PlatformServices platform = {},
         QWidget* parent = nullptr);
 
 public slots:
     void openFile(const QString& filePath);
+    void openFiles(const QStringList& filePaths);
+    void registerPdfHandler();
 
 protected:
     void dragEnterEvent(QDragEnterEvent* event) override;
@@ -40,6 +44,7 @@ private slots:
 private:
     void setupUi();
     void setupShortcuts();
+    void setupMenus();
 
     std::shared_ptr<application::DocumentService> docService_;
     std::shared_ptr<workspace::LibraryService> libraryService_;
@@ -47,6 +52,7 @@ private:
     std::shared_ptr<rendering::RenderCache> renderCache_;
     std::shared_ptr<rendering::RenderScheduler> renderScheduler_;
     ThemeManager* themeManager_;
+    platform::PlatformServices platform_;
 
     QTabWidget* tabs_{nullptr};
     HomeScreen* homeScreen_{nullptr};

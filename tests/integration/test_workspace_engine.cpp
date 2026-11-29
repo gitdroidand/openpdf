@@ -142,7 +142,7 @@ private slots:
 
         auto future = lib.scanFoldersAsync({dir.path().toStdString()});
         future.waitForFinished();
-        QCOMPARE(lib.commitScannedEntries(future.result()), 1);
+        QCOMPARE(lib.commitScannedEntries(future.result().entries), 1);
 
         auto entries = lib.allEntries();
         QVERIFY(entries.has_value());
@@ -155,7 +155,7 @@ private slots:
         // Rescan should not create duplicates
         auto future2 = lib.scanFoldersAsync({dir.path().toStdString()});
         future2.waitForFinished();
-        QCOMPARE(lib.commitScannedEntries(future2.result()), 1);
+        QCOMPARE(lib.commitScannedEntries(future2.result().entries), 1);
         QCOMPARE(lib.allEntries()->size(), std::size_t(1));
     }
 };

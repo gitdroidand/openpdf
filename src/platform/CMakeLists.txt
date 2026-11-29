@@ -1,0 +1,39 @@
+add_library(openpdf_platform STATIC
+    src/QtFileSystemWatcher.cpp
+    src/QtNativeFileDialog.cpp
+    src/SingleInstance.cpp
+    src/CommandLine.cpp
+    src/PlatformServices.cpp
+    include/openpdf/platform/PlatformInterfaces.hpp
+    include/openpdf/platform/FileSystemWatcher.hpp
+    include/openpdf/platform/SingleInstance.hpp
+    include/openpdf/platform/NativeFileDialog.hpp
+    include/openpdf/platform/PlatformServices.hpp
+    include/openpdf/platform/CommandLine.hpp
+)
+
+if(WIN32)
+    target_sources(openpdf_platform PRIVATE src/windows/WindowsBackend.cpp)
+else()
+    target_sources(openpdf_platform PRIVATE src/stub/StubBackend.cpp)
+endif()
+
+target_include_directories(openpdf_platform
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_link_libraries(openpdf_platform
+    PUBLIC
+        openpdf_core
+        Qt6::Core
+        Qt6::Gui
+        Qt6::Widgets
+        Qt6::Network
+)
+
+if(WIN32)
+    target_link_libraries(openpdf_platform PRIVATE shell32)
+endif()
