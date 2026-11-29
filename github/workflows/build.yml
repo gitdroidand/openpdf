@@ -1,3 +1,4 @@
+
 name: Build and Test
 
 on:
@@ -17,61 +18,570 @@ env:
   QT_QPA_PLATFORM: offscreen
 
 jobs:
-   windows:
+  # ============================================================
+  # WINDOWS - Qt 6 + MinGW 13.1 + PDFium
+  # ============================================================
+
+  windows:
+    name: Windows x64 (MinGW)
     runs-on: windows-latest
+
     defaults:
       run:
         shell: pwsh
+
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/setup-python@v5
+      # --------------------------------------------------------
+      # Install Qt and matching MinGW
+      # --------------------------------------------------------
+
+      - name: Install Qt (MinGW)
+        uses: jurplel/install-qt-action@v4
         with:
-          python-version: "3.12"
+          version: ${{ env.QT_VERSION }}
+          arch: win64_mingw
+          tools: tools_mingw1310
+          modules: qtimageformats
+          cache: true
 
-      - name: Install aqtinstall
-        run: pip install aqtinstall
+      - name: Set up CMake
+        uses: lukka/get-cmake@latest
 
-      - name: Install Qt and MinGW
+      # --------------------------------------------------------
+      # Discover and validate MinGW
+      # --------------------------------------------------------
+
+      - name: Set up MinGW and Qt paths
         run: |
-          aqt install-qt windows desktop ${{ env.QT_VERSION }} win64_mingw -O C:\Qt
-          aqt install-tool windows desktop tools_mingw1310 -O C:\Qt
+          $ErrorActionPreference = "Stop"
 
-      - name: Set up paths
-        run: |
-          $qtRoot = "C:\Qt\${{ env.QT_VERSION }}\mingw_64"
-          $mingwBin = "C:\Qt\Tools\mingw1310_64\bin"
-          Add-Content $env:GITHUB_PATH "$mingwBin"
-          Add-Content $env:GITHUB_PATH "$qtRoot\bin"
-          Add-Content $env:GITHUB_ENV "CMAKE_PREFIX_PATH=$qtRoot"
+          try {
+              if ([string]::IsNullOrWhiteSpace($env:QT_ROOT_DIR)) {
+                  throw "QT_ROOT_DIR is empty. Qt installation may have failed."
+              }
 
-      - uses: lukka/get-cmake@latest
+              if (!(Test-Path $env:QT_ROOT_DIR)) {
+                  throw "Qt directory does not exist: $env:QT_ROOT_DIR"
+              }
+
+              if (!(Test-Path "$env:QT_ROOT_DIR\bin\qmake.exe")) {
+                  throw "Qt qmake.exe was not found."
+              }
+
+              $candidates = @()
+
+              # First search the official Qt tools directory.
+              if (
+                  ![string]::IsNullOrWhiteSpace($env:IQTA_TOOLS) -and
+                  (Test-Path $env:IQTA_TOOLS)
+              ) {
+                  $candidates += Get-ChildItem `
+                      -Path $env:IQTA_TOOLS `
+                      -Filter "g++.exe" `
+                      -File `
+                      -Recurse `
+                      -ErrorAction SilentlyContinue
+              }
+
+              # Fallback: search around the Qt installation.
+              if ($candidates.Count -eq 0) {
+                  $qtParent = Split-Path $env:QT_ROOT_DIR -Parent
+
+                  $candidates += Get-ChildItem `
+                      -Path $qtParent `
+                      -Filter "g++.exe" `
+                      -File `
+                      -Recurse `
+                      -ErrorAction SilentlyContinue
+              }
+
+              if ($candidates.Count -eq 0) {
+                  throw "MinGW g++.exe was not found."
+              }
+
+              # Prefer the Qt-compatible MinGW 13.1 installation.
+              $compiler = $candidates |
+                  Where-Object {
+                      $_.FullName -match "mingw1310|mingw.?1310|mingw 1310"
+                  } |
+                  Select-Object -First 1
+
+              if ($null -eq $compiler) {
+                  throw "MinGW 13.1 compiler was not found in the Qt tools."
+              }
+
+              $mingwBin = $compiler.Directory.FullName
+              $gxx = Join-Path $mingwBin "g++.exe"
+              $gcc = Join-Path $mingwBin "gcc.exe"
+              $dlltool = Join-Path $mingwBin "dlltool.exe"
+
+              if (!(Test-Path $gcc)) {
+                  throw "gcc.exe is missing from $mingwBin"
+              }
+
+              if (!(Test-Path $dlltool)) {
+                  throw "dlltool.exe is missing from $mingwBin"
+              }
+
+              $version = (& $gxx -dumpfullversion 2>&1 | Out-String).Trim()
+
+              Write-Host "Qt root: $env:QT_ROOT_DIR"
+              Write-Host "MinGW bin: $mingwBin"
+              Write-Host "GCC version: $version"
+
+              if ($version -notmatch "^13\.1") {
+                  throw "Expected MinGW 13.1, but found GCC $version"
+              }
+
+              # Add compiler and Qt to PATH.
+              Add-Content $env:GITHUB_PATH $mingwBin
+              Add-Content $env:GITHUB_PATH "$env:QT_ROOT_DIR\bin"
+
+              # Set compiler environment variables.
+              Add-Content $env:GITHUB_ENV "CC=$gcc"
+              Add-Content $env:GITHUB_ENV "CXX=$gxx"
+              Add-Content $env:GITHUB_ENV "CMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+
+              # Preserve paths for subsequent steps.
+              Add-Content $env:GITHUB_ENV "MINGW_BIN=$mingwBin"
+              Add-Content $env:GITHUB_ENV "MINGW_DLLTOOL=$dlltool"
+
+              # Validate the compiler.
+              & $gxx --version
+
+              if ($LASTEXITCODE -ne 0) {
+                  throw "MinGW compiler validation failed."
+              }
+          }
+          catch {
+              Write-Error "MinGW initialization failed: $_"
+              throw
+          }
+
+      # --------------------------------------------------------
+      # Install Ninja
+      # --------------------------------------------------------
 
       - name: Install Ninja
-        run: choco install ninja -y
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          try {
+              $ninja = Get-Command ninja.exe -ErrorAction SilentlyContinue
+
+              if ($null -eq $ninja) {
+                  Write-Host "Ninja not found. Trying Chocolatey."
+
+                  try {
+                      choco install ninja --yes --no-progress
+
+                      $env:PATH = "$env:ProgramData\chocolatey\bin;$env:PATH"
+                  }
+                  catch {
+                      Write-Warning "Chocolatey installation failed: $_"
+                  }
+              }
+
+              $ninja = Get-Command ninja.exe -ErrorAction SilentlyContinue
+
+              if ($null -eq $ninja) {
+                  Write-Host "Trying official Ninja binary."
+
+                  $ninjaDir = Join-Path $env:RUNNER_TEMP "ninja"
+                  $ninjaZip = Join-Path $ninjaDir "ninja.zip"
+
+                  New-Item -ItemType Directory -Force $ninjaDir | Out-Null
+
+                  $url = "https://github.com/ninja-build/ninja/releases/download/v1.13.1/ninja-win.zip"
+
+                  Invoke-WebRequest `
+                      -Uri $url `
+                      -OutFile $ninjaZip `
+                      -MaximumRedirection 10
+
+                  Expand-Archive `
+                      -Path $ninjaZip `
+                      -DestinationPath $ninjaDir `
+                      -Force
+
+                  if (!(Test-Path "$ninjaDir\ninja.exe")) {
+                      throw "ninja.exe was not found in the downloaded archive."
+                  }
+
+                  Add-Content $env:GITHUB_PATH $ninjaDir
+                  $env:PATH = "$ninjaDir;$env:PATH"
+              }
+
+              if (!(Get-Command ninja.exe -ErrorAction SilentlyContinue)) {
+                  throw "Ninja is unavailable."
+              }
+
+              ninja --version
+
+              if ($LASTEXITCODE -ne 0) {
+                  throw "Ninja validation failed."
+              }
+          }
+          catch {
+              Write-Error "Ninja setup failed: $_"
+              throw
+          }
+
+      # --------------------------------------------------------
+      # Validate build environment
+      # --------------------------------------------------------
+
+      - name: Validate build environment
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          try {
+              cmake --version
+              ninja --version
+              gcc --version
+              g++ --version
+              dlltool --version
+
+              if (!(Test-Path "$env:QT_ROOT_DIR\bin\Qt6Core.dll")) {
+                  throw "Qt6Core.dll was not found."
+              }
+
+              if (!(Test-Path "$env:MINGW_BIN\g++.exe")) {
+                  throw "MinGW compiler path is invalid."
+              }
+
+              Write-Host "Windows build environment is ready."
+          }
+          catch {
+              Write-Error "Build environment validation failed: $_"
+              throw
+          }
+
+      # --------------------------------------------------------
+      # Download PDFium
+      # --------------------------------------------------------
 
       - name: Download PDFium
         run: |
+          $ErrorActionPreference = "Stop"
+
           $dir = Join-Path $env:RUNNER_TEMP "pdfium"
-          New-Item -ItemType Directory -Force $dir | Out-Null
-          $url = "https://github.com/bblanchon/pdfium-binaries/releases/download/$env:PDFIUM_TAG/pdfium-win-x64.tgz"
-          Invoke-WebRequest -Uri $url -OutFile "$dir\pdfium.tgz"
-          tar -xzf "$dir\pdfium.tgz" -C $dir
-          Add-Content $env:GITHUB_ENV "PDFIUM_DIR=$dir"
+          $archive = Join-Path $dir "pdfium.tgz"
+
+          try {
+              New-Item -ItemType Directory -Force $dir | Out-Null
+
+              $url = "https://github.com/bblanchon/pdfium-binaries/releases/download/$env:PDFIUM_TAG/pdfium-win-x64.tgz"
+
+              $downloaded = $false
+
+              for ($attempt = 1; $attempt -le 4; $attempt++) {
+                  try {
+                      Write-Host "PDFium download attempt $attempt / 4"
+
+                      Invoke-WebRequest `
+                          -Uri $url `
+                          -OutFile $archive `
+                          -TimeoutSec 180
+
+                      if (!(Test-Path $archive)) {
+                          throw "PDFium archive was not downloaded."
+                      }
+
+                      if ((Get-Item $archive).Length -lt 100000) {
+                          throw "PDFium archive is unexpectedly small."
+                      }
+
+                      $downloaded = $true
+                      break
+                  }
+                  catch {
+                      Write-Warning "Download attempt failed: $_"
+
+                      if ($attempt -eq 4) {
+                          throw
+                      }
+
+                      Start-Sleep -Seconds (3 * $attempt)
+                  }
+              }
+
+              if (!$downloaded) {
+                  throw "PDFium download failed."
+              }
+
+              tar -xzf $archive -C $dir
+
+              if ($LASTEXITCODE -ne 0) {
+                  throw "PDFium archive extraction failed."
+              }
+
+              $dll = Join-Path $dir "bin\pdfium.dll"
+              $include = Join-Path $dir "include"
+
+              if (!(Test-Path $dll)) {
+                  throw "PDFium DLL not found: $dll"
+              }
+
+              if (!(Test-Path "$include\fpdfview.h")) {
+                  throw "PDFium headers not found."
+              }
+
+              Add-Content $env:GITHUB_ENV "PDFIUM_DIR=$dir"
+              Add-Content $env:GITHUB_ENV "PDFIUM_DLL=$dll"
+              Add-Content $env:GITHUB_ENV "PDFIUM_INCLUDE_DIR=$include"
+
+              Add-Content $env:GITHUB_PATH "$dir\bin"
+
+              Write-Host "PDFium extracted successfully."
+          }
+          catch {
+              Write-Error "PDFium download or extraction failed: $_"
+              throw
+          }
+
+      # --------------------------------------------------------
+      # Generate MinGW import library from PDFium DLL
+      # --------------------------------------------------------
+
+      - name: Generate PDFium MinGW import library
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          try {
+              $dll = $env:PDFIUM_DLL
+              $include = $env:PDFIUM_INCLUDE_DIR
+              $dlltool = $env:MINGW_DLLTOOL
+
+              if (!(Test-Path $dll)) {
+                  throw "PDFium DLL is missing."
+              }
+
+              if (!(Test-Path $dlltool)) {
+                  throw "MinGW dlltool is missing."
+              }
+
+              # Install PE export parser.
+              python -m pip install --disable-pip-version-check pefile
+
+              if ($LASTEXITCODE -ne 0) {
+                  throw "Could not install Python pefile."
+              }
+
+              $defFile = Join-Path $env:PDFIUM_DIR "pdfium.def"
+              $libDir = Join-Path $env:PDFIUM_DIR "lib"
+              $importLib = Join-Path $libDir "libpdfium.dll.a"
+
+              New-Item -ItemType Directory -Force $libDir | Out-Null
+
+              # Generate a DEF file from exported DLL symbols.
+              $pythonScript = Join-Path $env:RUNNER_TEMP "generate_pdfium_def.py"
+
+              @'
+          import sys
+          import pefile
+
+          dll_path = sys.argv[1]
+          def_path = sys.argv[2]
+
+          pe = pefile.PE(dll_path)
+          exports = pe.DIRECTORY_ENTRY_EXPORT.symbols
+
+          names = []
+
+          for symbol in exports:
+              if symbol.name:
+                  name = symbol.name.decode("ascii", errors="strict")
+
+                  if any(c in name for c in "\r\n\t "):
+                      raise RuntimeError(f"Invalid export name: {name!r}")
+
+                  names.append(name)
+
+          if not names:
+              raise RuntimeError("PDFium DLL has no named exports.")
+
+          names = sorted(set(names))
+
+          with open(def_path, "w", encoding="ascii", newline="\n") as f:
+              f.write("LIBRARY pdfium.dll\n")
+              f.write("EXPORTS\n")
+
+              for name in names:
+                  f.write(f"    {name}\n")
+
+          print(f"Generated {len(names)} PDFium exports.")
+          '@ | Set-Content -Path $pythonScript -Encoding utf8
+
+              python $pythonScript $dll $defFile
+
+              if ($LASTEXITCODE -ne 0) {
+                  throw "Could not extract PDFium DLL exports."
+              }
+
+              if (!(Test-Path $defFile)) {
+                  throw "PDFium DEF file was not generated."
+              }
+
+              # Build GNU-compatible import library.
+              & $dlltool `
+                  --machine i386:x86-64 `
+                  --input-def $defFile `
+                  --dllname pdfium.dll `
+                  --output-lib $importLib
+
+              if ($LASTEXITCODE -ne 0) {
+                  throw "dlltool failed to generate the import library."
+              }
+
+              if (!(Test-Path $importLib)) {
+                  throw "Generated PDFium import library is missing."
+              }
+
+              if ((Get-Item $importLib).Length -lt 1000) {
+                  throw "Generated PDFium import library is unexpectedly small."
+              }
+
+              Write-Host "PDFium import library generated:"
+              Write-Host $importLib
+
+              # ------------------------------------------------
+              # Create package configuration expected by CMake.
+              # This also prevents FetchPdfium.cmake from
+              # downloading the archive a second time.
+              # ------------------------------------------------
+
+              $packageDir = Join-Path $env:GITHUB_WORKSPACE "third_party\pdfium"
+
+              New-Item -ItemType Directory -Force $packageDir | Out-Null
+
+              $configPath = Join-Path $packageDir "PDFiumConfig.cmake"
+
+              $includeCmake = $include.Replace('\', '/')
+              $libCmake = $importLib.Replace('\', '/')
+              $dllCmake = $dll.Replace('\', '/')
+
+              $config = @"
+          set(PDFium_FOUND TRUE)
+
+          if(NOT TARGET pdfium)
+              add_library(pdfium SHARED IMPORTED GLOBAL)
+
+              set_target_properties(pdfium PROPERTIES
+                  IMPORTED_IMPLIB "$libCmake"
+                  IMPORTED_LOCATION "$dllCmake"
+                  INTERFACE_INCLUDE_DIRECTORIES "$includeCmake"
+              )
+          endif()
+          "@
+
+              Set-Content `
+                  -Path $configPath `
+                  -Value $config `
+                  -Encoding utf8
+
+              if (!(Test-Path $configPath)) {
+                  throw "PDFiumConfig.cmake was not created."
+              }
+
+              Add-Content $env:GITHUB_ENV "PDFIUM_CMAKE_DIR=$packageDir"
+
+              Write-Host "PDFium CMake package is ready."
+          }
+          catch {
+              Write-Error "PDFium import library generation failed: $_"
+              throw
+          }
+
+      # --------------------------------------------------------
+      # Configure
+      # --------------------------------------------------------
 
       - name: Configure
-        run: >
-          cmake --preset windows-mingw64-debug
-          -DPDFium_ROOT="$env:PDFIUM_DIR"
-          -DPDFium_DIR="$env:PDFIUM_DIR"
-          -DPDFium_INCLUDE_DIR="$env:PDFIUM_DIR/include"
-          -DPDFium_LIBRARY="$env:PDFIUM_DIR/lib/pdfium.dll.lib"
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          try {
+              if (!(Test-Path "$env:PDFIUM_CMAKE_DIR\PDFiumConfig.cmake")) {
+                  throw "PDFium CMake package configuration is missing."
+              }
+
+              cmake --preset windows-mingw64-debug `
+                  "-DPDFium_DIR=$env:PDFIUM_CMAKE_DIR" `
+                  "-DPDFium_ROOT=$env:PDFIUM_CMAKE_DIR" `
+                  "-DPDFium_INCLUDE_DIR=$env:PDFIUM_INCLUDE_DIR" `
+                  "-DPDFium_LIBRARY=$env:PDFIUM_DIR/lib/libpdfium.dll.a" `
+                  "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR"
+
+              if ($LASTEXITCODE -ne 0) {
+                  throw "CMake configure failed with exit code $LASTEXITCODE."
+              }
+          }
+          catch {
+              Write-Error "Windows configure failed: $_"
+              throw
+          }
+
+      # --------------------------------------------------------
+      # Build
+      # --------------------------------------------------------
 
       - name: Build
-        run: cmake --build --preset windows-mingw64-debug
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          try {
+              cmake --build --preset windows-mingw64-debug --parallel
+
+              if ($LASTEXITCODE -ne 0) {
+                  throw "Windows build failed with exit code $LASTEXITCODE."
+              }
+          }
+          catch {
+              Write-Error "Windows build failed: $_"
+              throw
+          }
+
+      # --------------------------------------------------------
+      # Test
+      # --------------------------------------------------------
 
       - name: Test
-        run: ctest --preset windows-mingw64-debug --output-on-failure --no-tests=error
+        run: |
+          $ErrorActionPreference = "Stop"
+
+          try {
+              ctest --preset windows-mingw64-debug `
+                  --output-on-failure `
+                  --no-tests=error
+
+              if ($LASTEXITCODE -ne 0) {
+                  throw "Windows tests failed with exit code $LASTEXITCODE."
+              }
+          }
+          catch {
+              Write-Error "Windows tests failed: $_"
+              throw
+          }
+
+      # --------------------------------------------------------
+      # Upload
+      # --------------------------------------------------------
+
+      - name: Upload Windows build
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openpdf-windows-debug
+          path: build/windows-mingw64-debug/
+          if-no-files-found: error
+
+
+  # ============================================================
+  # LINUX - UNCHANGED
+  # ============================================================
 
   linux:
     runs-on: ubuntu-24.04
@@ -129,6 +639,10 @@ jobs:
           name: openpdf-linux-debug
           path: build/linux-debug/
           if-no-files-found: error
+
+  # ============================================================
+  # MACOS - UNCHANGED
+  # ============================================================
 
   macos:
     runs-on: macos-latest
