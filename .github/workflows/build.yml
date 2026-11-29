@@ -4,41 +4,74 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
+env:
+  QT_VERSION: 6.12.0
+  QT_QPA_PLATFORM: offscreen
+
 jobs:
   windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: jurplel/install-qt-action@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
         with:
-          version: 6.12.0
+          version: ${{ env.QT_VERSION }}
           arch: win64_msvc2022_64
           modules: qtimageformats
+
+      - name: Setup MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - uses: lukka/get-cmake@latest
       - uses: lukka/get-ninja@latest
+
       - name: Configure
-        run: cmake -S . -B build/windows-msvc-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$env{Qt6_DIR}" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+        shell: pwsh
+        run: cmake -S . -B build/windows-msvc-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$env:Qt6_DIR" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+
       - name: Build
+        shell: pwsh
         run: cmake --build build/windows-msvc-release --parallel
+
       - name: Test
+        shell: pwsh
         run: ctest --test-dir build/windows-msvc-release --output-on-failure
 
   linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: jurplel/install-qt-action@v4
-        with:
-          version: 6.12.0
-          arch: linux_gcc_64
-      - uses: lukka/get-cmake@latest
-      - uses: lukka/get-ninja@latest
+
       - name: Install system packages
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0 libegl1-mesa
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libegl1-mesa \
+            libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
+            libxcb-keysyms1 libxcb-image0 libxcb-render-util0 libxcb-shape0 \
+            libxcb-xinerama0 libdbus-1-3
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: linux_gcc_64
+          modules: qtimageformats
+
+      - uses: lukka/get-cmake@latest
+
       - name: Configure
         run: cmake -S . -B build/linux-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$Qt6_DIR"
+
       - name: Build
         run: cmake --build build/linux-release --parallel
+
       - name: Test
         run: ctest --test-dir build/linux-release --output-on-failure
 
@@ -46,15 +79,22 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: jurplel/install-qt-action@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
         with:
-          version: 6.12.0
+          version: ${{ env.QT_VERSION }}
           arch: mac
+          modules: qtimageformats
+
       - uses: lukka/get-cmake@latest
       - uses: lukka/get-ninja@latest
+
       - name: Configure
         run: cmake -S . -B build/macos-release -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$Qt6_DIR"
+
       - name: Build
         run: cmake --build build/macos-release --parallel
+
       - name: Test
         run: ctest --test-dir build/macos-release --output-on-failure
