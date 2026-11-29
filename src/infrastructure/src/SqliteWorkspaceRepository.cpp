@@ -156,9 +156,7 @@ core::VoidResult SqliteWorkspaceRepository::initialize() {
         R"(CREATE TABLE IF NOT EXISTS indexed_folders (
             path TEXT PRIMARY KEY,
             added_at_ms INTEGER NOT NULL DEFAULT 0
-        ))",
-        "CREATE INDEX IF NOT EXISTS idx_library_folder_root ON library_entries(folder_root)",
-        "CREATE INDEX IF NOT EXISTS idx_library_pinned ON library_entries(is_pinned)"
+        ))"
     };
 
     for (const char* sql : stmts) {
@@ -191,6 +189,19 @@ core::VoidResult SqliteWorkspaceRepository::initialize() {
         auto res = ensureColumn("library_entries", migration.name, migration.definition);
         if (!res.has_value()) {
             return res;
+        }
+    }
+
+    // Indexes reference columns added by the migrations above, so they must be
+    // created only after every legacy database has been brought up to date.
+    const char* indexes[] = {
+        "CREATE INDEX IF NOT EXISTS idx_library_folder_root ON library_entries(folder_root)",
+        "CREATE INDEX IF NOT EXISTS idx_library_pinned ON library_entries(is_pinned)"};
+    for (const char* sql : indexes) {
+        if (!q.exec(QString::fromUtf8(sql))) {
+            return std::unexpected(core::Error::make(
+                core::ErrorCode::DatabaseError,
+                q.lastError().text().toStdString()));
         }
     }
 

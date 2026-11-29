@@ -33,6 +33,11 @@ QString formatDate(int64_t epochMs) {
     return QDateTime::fromMSecsSinceEpoch(epochMs).toString(QStringLiteral("MMM d, yyyy"));
 }
 
+QString formatPages(int pages) {
+    if (pages <= 0) return QStringLiteral("PDF");
+    return pages == 1 ? QStringLiteral("1 page") : QStringLiteral("%1 pages").arg(pages);
+}
+
 QPixmap loadThumbnail(const LibraryModel* model, const QModelIndex& index) {
     if (!model) return {};
     const auto* entry = model->entryAt(index.row());
@@ -155,7 +160,7 @@ void LibraryGridDelegate::paint(
     // Secondary line
     const int pages = index.data(LibraryModel::PageCountRole).toInt();
     const QString modified = formatDate(index.data(LibraryModel::ModifiedRole).toLongLong());
-    QString secondary = pages > 0 ? QStringLiteral("%1 pages").arg(pages) : QStringLiteral("PDF");
+    QString secondary = formatPages(pages);
     if (!modified.isEmpty()) secondary += QStringLiteral("  ·  ") + modified;
 
     QFont secondaryFont = option.font;
@@ -235,7 +240,7 @@ void LibraryListDelegate::paint(
     const QString modified = formatDate(index.data(LibraryModel::ModifiedRole).toLongLong());
     QStringList details;
     if (!fileName.isEmpty() && fileName != title) details << fileName;
-    details << (pages > 0 ? QStringLiteral("%1 pages").arg(pages) : QStringLiteral("PDF"));
+    details << formatPages(pages);
     details << formatFileSize(size);
     if (!modified.isEmpty()) details << modified;
 

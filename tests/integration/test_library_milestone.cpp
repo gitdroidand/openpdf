@@ -39,9 +39,13 @@ QString makePdf(
 }
 
 std::shared_ptr<infrastructure::SettingsService> makeTempSettings(const QString& tag) {
+    // Each call gets an isolated QSettings identity so the one-time legacy
+    // folder migration cannot leak registered folders between test runs.
+    static int counter = 0;
     return std::make_shared<infrastructure::SettingsService>(
         QStringLiteral("OpenPDFSuiteTests"),
-        QStringLiteral("milestone007-") + tag);
+        QStringLiteral("milestone007-") + tag + QString::number(++counter) +
+            QUuid::createUuid().toString(QUuid::WithoutBraces));
 }
 
 void waitFor(QFuture<workspace::ScanResult>& future) {
@@ -84,7 +88,8 @@ private slots:
 
         infrastructure::SqliteWorkspaceRepository repo(
             std::filesystem::path(dbPath.toStdU16String()));
-        QVERIFY(repo.initialize().has_value());
+        const auto init = repo.initialize();
+        QVERIFY2(init.has_value(), init.has_value() ? "" : init.error().message.c_str());
 
         auto entries = repo.allLibraryEntries();
         QVERIFY(entries.has_value());
@@ -270,17 +275,23 @@ private slots:
         waitFor(first);
         QCOMPARE(lib.synchronizeScanResult(first.result()), 2);
 
+        auto firstEntries = lib.allEntries();
+        QVERIFY(firstEntries.has_value());
         QString renameId;
-        for (const auto& entry : *lib.allEntries()) {
+        QStringList scannedNames;
+        for (const auto& entry : *firstEntries) {
+            scannedNames << QString::fromStdString(entry.fileName);
             if (entry.fileName == "rename.pdf") renameId = QString::fromStdString(entry.documentId);
         }
-        QVERIFY(!renameId.isEmpty());
+        QVERIFY2(!renameId.isEmpty(), qPrintable(scannedNames.join(QStringLiteral(", "))));
 
         const QString renamedPath = root + "/renamed.pdf";
         QVERIFY(QFile::rename(rename, renamedPath));
         QVERIFY(QFile::remove(keep));
 
-        auto known = *lib.allEntries();
+        auto knownResult = lib.allEntries();
+        QVERIFY(knownResult.has_value());
+        auto known = *knownResult;
         auto second = lib.scanFoldersAsync({root.toStdString()}, known);
         waitFor(second);
         (void)lib.synchronizeScanResult(second.result());
