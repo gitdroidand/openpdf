@@ -1,4 +1,4 @@
-name: Build and Test
+name: Build Windows
 
 on:
   push:
@@ -8,25 +8,18 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-windows-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  QT_VERSION: "6.12.0"
   PDFIUM_TAG: "chromium%2F8179"
   QT_QPA_PLATFORM: offscreen
+  WINDOWS_QT_VERSION: "6.11.3"
 
 jobs:
-  # ============================================================
-  # WINDOWS - Qt 6.11.3 + MinGW + PDFium
-  # ============================================================
-
   windows:
     name: Windows x64 (MinGW)
     runs-on: windows-latest
-
-    env:
-      WINDOWS_QT_VERSION: "6.11.3"
 
     defaults:
       run:
@@ -53,7 +46,7 @@ jobs:
           python -m pip install --upgrade aqtinstall pefile
           python -m aqt version
 
-      - name: Show available Qt versions (diagnostic)
+      - name: Diagnose aqt on runner
         continue-on-error: true
         run: |
           python -m aqt list-qt windows desktop --arch $env:WINDOWS_QT_VERSION
@@ -289,109 +282,3 @@ jobs:
           name: openpdf-windows-debug
           path: build/windows-mingw64-debug/
           if-no-files-found: error
-
-  # ============================================================
-  # LINUX - UNCHANGED
-  # ============================================================
-
-  linux:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Install system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ninja-build g++-14 \
-            libgl1-mesa-dev libegl1 libvulkan-dev \
-            libxkbcommon0 libxkbcommon-x11-0 \
-            libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-image0 \
-            libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
-            libdbus-1-3 libfontconfig1
-
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: ${{ env.QT_VERSION }}
-          arch: linux_gcc_64
-          modules: qtimageformats
-          cache: true
-
-      - uses: lukka/get-cmake@latest
-
-      - name: Download PDFium
-        run: |
-          mkdir -p "$RUNNER_TEMP/pdfium"
-          curl -fsSL "https://github.com/bblanchon/pdfium-binaries/releases/download/${PDFIUM_TAG}/pdfium-linux-x64.tgz" \
-            | tar -xz -C "$RUNNER_TEMP/pdfium"
-          echo "PDFIUM_DIR=$RUNNER_TEMP/pdfium" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/pdfium/lib" >> "$GITHUB_ENV"
-          echo "CMAKE_PREFIX_PATH=$QT_ROOT_DIR" >> "$GITHUB_ENV"
-          echo "CC=gcc-14" >> "$GITHUB_ENV"
-          echo "CXX=g++-14" >> "$GITHUB_ENV"
-
-      - name: Configure
-        run: |
-          cmake --preset linux-debug \
-            -DPDFium_ROOT="$PDFIUM_DIR" \
-            -DPDFium_DIR="$PDFIUM_DIR" \
-            -DPDFium_INCLUDE_DIR="$PDFIUM_DIR/include" \
-            -DPDFium_LIBRARY="$PDFIUM_DIR/lib/libpdfium.so"
-
-      - name: Build
-        run: cmake --build --preset linux-debug
-
-      - name: Test
-        run: ctest --preset linux-debug --output-on-failure --no-tests=error
-
-      - name: Upload Linux build
-        uses: actions/upload-artifact@v4
-        with:
-          name: openpdf-linux-debug
-          path: build/linux-debug/
-          if-no-files-found: error
-
-  # ============================================================
-  # MACOS - UNCHANGED
-  # ============================================================
-
-  macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Install Qt
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: ${{ env.QT_VERSION }}
-          arch: clang_64
-          modules: qtimageformats
-          cache: true
-
-      - uses: lukka/get-cmake@latest
-
-      - name: Install Ninja
-        run: brew install ninja
-
-      - name: Download PDFium
-        run: |
-          mkdir -p "$RUNNER_TEMP/pdfium"
-          curl -fsSL "https://github.com/bblanchon/pdfium-binaries/releases/download/${PDFIUM_TAG}/pdfium-mac-arm64.tgz" \
-            | tar -xz -C "$RUNNER_TEMP/pdfium"
-          echo "PDFIUM_DIR=$RUNNER_TEMP/pdfium" >> "$GITHUB_ENV"
-          echo "DYLD_LIBRARY_PATH=$RUNNER_TEMP/pdfium/lib" >> "$GITHUB_ENV"
-          echo "CMAKE_PREFIX_PATH=$QT_ROOT_DIR" >> "$GITHUB_ENV"
-
-      - name: Configure
-        run: |
-          cmake --preset macos-debug \
-            -DPDFium_ROOT="$PDFIUM_DIR" \
-            -DPDFium_DIR="$PDFIUM_DIR" \
-            -DPDFium_INCLUDE_DIR="$PDFIUM_DIR/include" \
-            -DPDFium_LIBRARY="$PDFIUM_DIR/lib/libpdfium.dylib"
-
-      - name: Build
-        run: cmake --build --preset macos-debug
-
-      - name: Test
-        run: ctest --preset macos-debug --output-on-failure --no-tests=error
