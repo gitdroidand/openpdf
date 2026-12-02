@@ -14,7 +14,7 @@ concurrency:
 env:
   PDFIUM_TAG: "chromium%2F8179"
   QT_QPA_PLATFORM: offscreen
-  WINDOWS_QT_VERSION: "6.11.3"
+  WINDOWS_QT_VERSION: "6.12.0"
 
 jobs:
   windows:
@@ -46,30 +46,25 @@ jobs:
           python -m pip install --upgrade aqtinstall pefile
           python -m aqt version
 
-      - name: Diagnose aqt on runner
-        continue-on-error: true
-        run: |
-          python -m aqt list-qt windows desktop --arch $env:WINDOWS_QT_VERSION
-          python -m aqt list-tool windows desktop
-
       # --------------------------------------------------------
       # Qt
       # --------------------------------------------------------
 
       - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.WINDOWS_QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_mingw
+          dir: C:\Qt
+          modules: qtimageformats
+          cache: true
+
+      - name: Verify Qt installation
         run: |
           $ErrorActionPreference = "Stop"
-
-          $qtVersion = $env:WINDOWS_QT_VERSION
-
-          python -m aqt install-qt windows desktop $qtVersion win64_mingw `
-              -m qtimageformats -O C:\Qt
-
-          if ($LASTEXITCODE -ne 0) {
-              throw "aqt install-qt failed with exit code $LASTEXITCODE."
-          }
-
-          $qtRoot = "C:\Qt\$qtVersion\mingw_64"
+          $qtRoot = "C:\Qt\$env:WINDOWS_QT_VERSION\mingw_64"
 
           if (!(Test-Path "$qtRoot\bin\Qt6Core.dll")) {
               throw "Qt6Core.dll not found in $qtRoot"
