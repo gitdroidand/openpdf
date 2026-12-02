@@ -11,6 +11,7 @@ The repository uses Qt Test and registers test executables with CTest when `OPEN
 | CTest target | Test source | Scope |
 |---|---|---|
 | `test_core_rendering` | `tests/unit/test_core_rendering.cpp` | Core types and rendering layout/cache/scheduler behavior |
+| `test_reader_services` | `tests/unit/test_reader_services.cpp` | Reader session, asynchronous search, lazy page model, Unicode, and large-document layout services |
 | `test_platform` | `tests/unit/test_platform.cpp` | Platform service behavior and supported/unsupported paths |
 | `test_library_model` | `tests/unit/test_library_model.cpp` | Library UI model behavior |
 | `test_workspace_engine` | `tests/integration/test_workspace_engine.cpp` | PDFium, workspace, identity, and persistence integration |

@@ -94,3 +94,13 @@
 - Search text is re-extracted per search; there is no persistent text cache.
 - Continuous relayout remains `O(n)` when zoom/viewport/rotation changes; only
   per-frame lookups are `O(log n)`.
+
+
+## Milestone 008.1 — Reader Reliability Fixes
+
+- Search cancellation no longer waits for a superseded QtConcurrent task on the GUI thread. The controller retains outstanding futures and drains them during destruction; each task retains its own shared document owner.
+- Search failures emit the failure signal without a subsequent completion signal that could replace the error message with a successful match count.
+- ReaderView now obtains page dimensions once per document open and passes the same validated vector to the canvas and thumbnail model, avoiding duplicate full-document PDFium size queries.
+- PDFium render allocation is capped at 64 MiB per bitmap and 12,000 pixels per dimension. Allocation-size multiplication is checked and allocation failure is mapped to the shared out-of-memory error.
+- Restored the architecture documentation index and the module-boundary, rendering, persistence/library, platform, and testing reference pages; README now links to the full documentation set.
+- Validation status: source changes committed. A fresh local MinGW build and CTest run have not been performed in this environment; CI status must be checked after the push.

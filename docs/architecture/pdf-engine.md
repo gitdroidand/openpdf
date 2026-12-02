@@ -43,8 +43,10 @@ mutex is never removed to gain speculative parallelism.
 
 - Page indices are checked against the page count before `FPDF_LoadPage`.
 - Scale and DPI must be finite and positive; computed pixel dimensions must be
-  finite, positive, and within per-dimension (~20,000 px) and total-pixel
-  (~268 MP) limits before allocation.
+  finite and positive. Each dimension is capped at 12,000 px and each BGRA
+  render allocation is capped at 64 MiB before allocation. Size arithmetic is
+  overflow-checked, and `std::bad_alloc` is translated to an out-of-memory
+  result.
 - Cancellation flags are checked before loading, after loading, after rendering,
   and before returning. PDFium provides no mid-render cancellation hook, so an
   in-progress `FPDF_RenderPageBitmap` call completes and its result is
