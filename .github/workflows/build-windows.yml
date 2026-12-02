@@ -51,15 +51,35 @@ jobs:
       # --------------------------------------------------------
 
       - name: Install Qt
-        uses: jurplel/install-qt-action@v4
-        with:
-          version: ${{ env.WINDOWS_QT_VERSION }}
-          host: windows
-          target: desktop
-          arch: win64_mingw
-          dir: C:\Qt
-          modules: qtimageformats
-          cache: true
+        run: |
+          $ErrorActionPreference = "Stop"
+          $qtVersion = $env:WINDOWS_QT_VERSION
+          $qtRoot = "C:\\Qt\\$qtVersion\\mingw_64"
+
+          if (Test-Path "$qtRoot\\bin\\Qt6Core.dll") {
+              Write-Host "Qt $qtVersion already exists in cache."
+              exit 0
+          }
+
+          $installed = $false
+          for ($attempt = 1; $attempt -le 5; $attempt++) {
+              Write-Host "Installing Qt $qtVersion (attempt $attempt/5)..."
+              python -m aqt install-qt windows desktop $qtVersion win64_mingw -m qtimageformats -O C:\\Qt
+
+              if ($LASTEXITCODE -eq 0 -and (Test-Path "$qtRoot\\bin\\Qt6Core.dll")) {
+                  $installed = $true
+                  break
+              }
+
+              if ($attempt -lt 5) {
+                  Write-Warning "Qt download failed; retrying after 15 seconds."
+                  Start-Sleep -Seconds 15
+              }
+          }
+
+          if (!$installed) {
+              throw "Qt $qtVersion installation failed after 5 attempts."
+          }
 
       - name: Verify Qt installation
         run: |
