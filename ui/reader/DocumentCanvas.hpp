@@ -37,8 +37,7 @@ public:
 
     void setDocument(
         const std::string& documentId,
-        std::shared_ptr<engine::IPdfDocument> document,
-        std::vector<core::SizeF> pageSizes = {});
+        std::shared_ptr<engine::IPdfDocument> document);
     void clearDocument();
 
     void setViewMode(core::ViewMode mode);

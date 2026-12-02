@@ -3,7 +3,6 @@
 #include <QPainter>
 #include <QScrollBar>
 #include <QWheelEvent>
-#include <QMetaObject>
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
 #include <cmath>
@@ -61,8 +60,7 @@ DocumentCanvas::~DocumentCanvas() {
 
 void DocumentCanvas::setDocument(
     const std::string& documentId,
-    std::shared_ptr<engine::IPdfDocument> document,
-    std::vector<core::SizeF> sizes) {
+    std::shared_ptr<engine::IPdfDocument> document) {
     if (!documentId_.empty() && scheduler_) {
         scheduler_->cancelDocument(documentId_);
     }
@@ -81,12 +79,7 @@ void DocumentCanvas::setDocument(
     layout_.setPageSizes({});
 
     if (document_ && pageCount_ > 0) {
-        if (static_cast<int>(sizes.size()) == pageCount_) {
-            pageSizes_ = std::make_shared<const std::vector<core::SizeF>>(std::move(sizes));
-            scheduleLayoutBuild();
-        } else {
-            loadPageGeometryAsync();
-        }
+        loadPageGeometryAsync();
     } else if (document_) {
         layout_.configure(config_,
             {static_cast<double>(viewport()->width()), static_cast<double>(viewport()->height())}, {});
