@@ -58,7 +58,7 @@ public:
         return metadata;
     }
 
-    core::Result<std::shared_ptr<engine::IPdfPage>> page(core::PageIndex index) override {
+    core::Result<std::shared_ptr<engine::IPdfPage>> page(core::PageIndex index) const override {
         if (index < 0 || index >= pages_) {
             return std::unexpected(Error::make(ErrorCode::InvalidArgument, "Page out of range"));
         }

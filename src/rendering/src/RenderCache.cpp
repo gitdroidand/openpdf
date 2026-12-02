@@ -23,42 +23,63 @@ void RenderCache::setMaxMemoryBytes(std::size_t maxBytes) {
     evictIfNeeded();
 }
 
-std::size_t RenderCache::maxMemoryBytes() const noexcept {
+std::size_t RenderCache::maxMemoryBytes() const {
     std::lock_guard lock(mutex_);
     return maxMemoryBytes_;
 }
 
-std::size_t RenderCache::currentMemoryBytes() const noexcept {
+std::size_t RenderCache::currentMemoryBytes() const {
     std::lock_guard lock(mutex_);
     return currentMemoryBytes_;
 }
 
-std::size_t RenderCache::entryCount() const noexcept {
+std::size_t RenderCache::entryCount() const {
     std::lock_guard lock(mutex_);
     return lruList_.size();
 }
 
 std::optional<engine::RenderedBitmap> RenderCache::get(const RenderCacheKey& key) {
+    const auto shared = getShared(key);
+    if (!shared) {
+        return std::nullopt;
+    }
+    return *shared;
+}
+
+std::shared_ptr<const engine::RenderedBitmap> RenderCache::getShared(const RenderCacheKey& key) {
     std::lock_guard lock(mutex_);
     auto it = index_.find(key);
     if (it == index_.end()) {
-        return std::nullopt;
+        return nullptr;
     }
     lruList_.splice(lruList_.begin(), lruList_, it->second);
     return it->second->bitmap;
 }
 
 void RenderCache::put(const RenderCacheKey& key, engine::RenderedBitmap bitmap) {
-    const std::size_t bytes = bitmap.pixels.size();
-    if (bytes == 0 || bytes > maxMemoryBytes_) {
+    putShared(key, std::make_shared<const engine::RenderedBitmap>(std::move(bitmap)));
+}
+
+void RenderCache::putShared(
+    const RenderCacheKey& key,
+    std::shared_ptr<const engine::RenderedBitmap> bitmap) {
+    if (!bitmap) {
+        return;
+    }
+    const std::size_t bytes = bitmap->pixels.size();
+    if (bytes == 0) {
         return;
     }
 
     std::lock_guard lock(mutex_);
+    // Oversized entries are never retained: inserting them would evict the
+    // entire working set and still exceed the budget.
+    if (bytes > maxMemoryBytes_) {
+        return;
+    }
+
     if (auto it = index_.find(key); it != index_.end()) {
-        currentMemoryBytes_ -= it->second->bytes;
-        lruList_.erase(it->second);
-        index_.erase(it);
+        eraseLocked(it->second);
     }
 
     lruList_.push_front(CacheEntry{key, std::move(bitmap), bytes});
@@ -80,6 +101,19 @@ void RenderCache::invalidateDocument(const std::string& documentId) {
     }
 }
 
+void RenderCache::invalidatePage(const std::string& documentId, core::PageIndex pageIndex) {
+    std::lock_guard lock(mutex_);
+    for (auto it = lruList_.begin(); it != lruList_.end();) {
+        if (it->key.documentId == documentId && it->key.pageIndex == pageIndex) {
+            currentMemoryBytes_ -= it->bytes;
+            index_.erase(it->key);
+            it = lruList_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 void RenderCache::clear() {
     std::lock_guard lock(mutex_);
     lruList_.clear();
@@ -87,12 +121,15 @@ void RenderCache::clear() {
     currentMemoryBytes_ = 0;
 }
 
+void RenderCache::eraseLocked(std::list<CacheEntry>::iterator it) {
+    currentMemoryBytes_ -= it->bytes;
+    index_.erase(it->key);
+    lruList_.erase(it);
+}
+
 void RenderCache::evictIfNeeded() {
     while (currentMemoryBytes_ > maxMemoryBytes_ && !lruList_.empty()) {
-        auto last = std::prev(lruList_.end());
-        currentMemoryBytes_ -= last->bytes;
-        index_.erase(last->key);
-        lruList_.erase(last);
+        eraseLocked(std::prev(lruList_.end()));
     }
 }
 

@@ -144,6 +144,7 @@ core::VoidResult SqliteWorkspaceRepository::initialize() {
             zoom_mode INTEGER NOT NULL DEFAULT 1,
             view_mode INTEGER NOT NULL DEFAULT 0,
             rotation INTEGER NOT NULL DEFAULT 0,
+            background INTEGER NOT NULL DEFAULT 0,
             updated_at_ms INTEGER NOT NULL DEFAULT 0
         ))",
         R"(CREATE TABLE IF NOT EXISTS bookmarks (
@@ -187,6 +188,21 @@ core::VoidResult SqliteWorkspaceRepository::initialize() {
     };
     for (const auto& migration : migrations) {
         auto res = ensureColumn("library_entries", migration.name, migration.definition);
+        if (!res.has_value()) {
+            return res;
+        }
+    }
+
+    // Reading-position migrations keep older databases readable. SQLite's
+    // ALTER TABLE ADD COLUMN preserves all existing rows and defaults.
+    const struct {
+        const char* name;
+        const char* definition;
+    } positionMigrations[] = {
+        {"background", "INTEGER NOT NULL DEFAULT 0"}
+    };
+    for (const auto& migration : positionMigrations) {
+        auto res = ensureColumn("reading_positions", migration.name, migration.definition);
         if (!res.has_value()) {
             return res;
         }
@@ -458,9 +474,9 @@ core::VoidResult SqliteWorkspaceRepository::saveReadingPosition(const domain::Re
     QSqlQuery q(db);
     q.prepare(R"(
         INSERT INTO reading_positions
-            (document_id, page_index, scroll_offset_y, zoom_factor, zoom_mode, view_mode, rotation, updated_at_ms)
+            (document_id, page_index, scroll_offset_y, zoom_factor, zoom_mode, view_mode, rotation, background, updated_at_ms)
         VALUES
-            (:id, :page, :scroll, :zoom, :zmode, :vmode, :rot, :upd)
+            (:id, :page, :scroll, :zoom, :zmode, :vmode, :rot, :bg, :upd)
         ON CONFLICT(document_id) DO UPDATE SET
             page_index = excluded.page_index,
             scroll_offset_y = excluded.scroll_offset_y,
@@ -468,6 +484,7 @@ core::VoidResult SqliteWorkspaceRepository::saveReadingPosition(const domain::Re
             zoom_mode = excluded.zoom_mode,
             view_mode = excluded.view_mode,
             rotation = excluded.rotation,
+            background = excluded.background,
             updated_at_ms = excluded.updated_at_ms
     )");
     q.bindValue(":id", QString::fromStdString(pos.documentId));
@@ -477,6 +494,7 @@ core::VoidResult SqliteWorkspaceRepository::saveReadingPosition(const domain::Re
     q.bindValue(":zmode", static_cast<int>(pos.zoomMode));
     q.bindValue(":vmode", static_cast<int>(pos.viewMode));
     q.bindValue(":rot", static_cast<int>(pos.rotation));
+    q.bindValue(":bg", static_cast<int>(pos.background));
     q.bindValue(":upd", static_cast<qint64>(pos.updatedAtEpochMs));
 
     if (!q.exec()) {
@@ -496,7 +514,7 @@ core::Result<std::optional<domain::ReadingPosition>> SqliteWorkspaceRepository::
     const std::string& documentId) const {
     QSqlDatabase db = QSqlDatabase::database(QString::fromStdString(connectionName_));
     QSqlQuery q(db);
-    q.prepare("SELECT document_id, page_index, scroll_offset_y, zoom_factor, zoom_mode, view_mode, rotation, updated_at_ms FROM reading_positions WHERE document_id = :id");
+    q.prepare("SELECT document_id, page_index, scroll_offset_y, zoom_factor, zoom_mode, view_mode, rotation, background, updated_at_ms FROM reading_positions WHERE document_id = :id");
     q.bindValue(":id", QString::fromStdString(documentId));
     if (!q.exec()) {
         return std::unexpected(core::Error::make(core::ErrorCode::DatabaseError, q.lastError().text().toStdString()));
@@ -512,7 +530,11 @@ core::Result<std::optional<domain::ReadingPosition>> SqliteWorkspaceRepository::
     pos.zoomMode = static_cast<core::ZoomMode>(q.value(4).toInt());
     pos.viewMode = static_cast<core::ViewMode>(q.value(5).toInt());
     pos.rotation = static_cast<core::Rotation>(q.value(6).toInt());
-    pos.updatedAtEpochMs = q.value(7).toLongLong();
+    const int background = q.value(7).toInt();
+    pos.background = (background >= 0 && background <= 2)
+        ? static_cast<core::ReadingBackground>(background)
+        : core::ReadingBackground::Light;
+    pos.updatedAtEpochMs = q.value(8).toLongLong();
     return std::optional<domain::ReadingPosition>{pos};
 }
 

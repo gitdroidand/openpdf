@@ -10,7 +10,9 @@
 #include <QToolButton>
 #include <QUuid>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <cmath>
+#include <functional>
 
 namespace openpdf::ui {
 
@@ -25,8 +27,27 @@ ReaderView::ReaderView(
     , docService_(std::move(docService))
     , settingsService_(std::move(settingsService))
     , themeManager_(themeManager) {
+    auto cache = renderCache;
+    auto scheduler = renderScheduler;
     canvas_ = new DocumentCanvas(std::move(renderCache), std::move(renderScheduler), this);
+    pageModel_ = new PageListModel(std::move(cache), std::move(scheduler), this);
+    session_ = new ReaderSession(docService_, this);
+    searchController_ = new SearchController(this);
+
+    connect(session_, &ReaderSession::saveFailed, this, [this](const QString& message) {
+        if (statusLabel_) statusLabel_->setText(message);
+    });
+
     setupUi();
+}
+
+ReaderView::~ReaderView() {
+    if (!documentId_.empty()) {
+        saveCurrentPosition();
+    }
+    if (searchController_) {
+        searchController_->cancel();
+    }
 }
 
 void ReaderView::setupUi() {
@@ -61,16 +82,19 @@ void ReaderView::setupUi() {
     titleLabel_->setStyleSheet("font-weight: 600; padding: 0 8px;");
     tbLayout->addWidget(titleLabel_, 1);
 
-    auto* viewCombo = new QComboBox(this);
-    viewCombo->addItem("Continuous", static_cast<int>(core::ViewMode::Continuous));
-    viewCombo->addItem("Single Page", static_cast<int>(core::ViewMode::SinglePage));
-    viewCombo->addItem("Two Page", static_cast<int>(core::ViewMode::TwoPage));
-    connect(viewCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, viewCombo](int idx) {
-        const auto mode = static_cast<core::ViewMode>(viewCombo->itemData(idx).toInt());
+    viewCombo_ = new QComboBox(this);
+    viewCombo_->addItem("Continuous", static_cast<int>(core::ViewMode::Continuous));
+    viewCombo_->addItem("Single Page", static_cast<int>(core::ViewMode::SinglePage));
+    viewCombo_->addItem("Two Page", static_cast<int>(core::ViewMode::TwoPage));
+    viewCombo_->addItem("Cover Page", static_cast<int>(core::ViewMode::CoverPage));
+    connect(viewCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+        if (idx < 0) return;
+        const auto mode = static_cast<core::ViewMode>(viewCombo_->itemData(idx).toInt());
         canvas_->setViewMode(mode);
-        modeLabel_->setText(viewCombo->currentText());
+        modeLabel_->setText(viewCombo_->currentText());
+        scheduleSave();
     });
-    tbLayout->addWidget(viewCombo);
+    tbLayout->addWidget(viewCombo_);
 
     auto* zoomOutBtn = new QToolButton(this);
     zoomOutBtn->setIcon(IconProvider::icon(AppIcon::ZoomOut, iconColor));
@@ -102,16 +126,18 @@ void ReaderView::setupUi() {
     connect(rotateBtn, &QToolButton::clicked, canvas_, &DocumentCanvas::rotateClockwise);
     tbLayout->addWidget(rotateBtn);
 
-    auto* bgCombo = new QComboBox(this);
-    bgCombo->addItem("Light", static_cast<int>(core::ReadingBackground::Light));
-    bgCombo->addItem("Sepia", static_cast<int>(core::ReadingBackground::Sepia));
-    bgCombo->addItem("Dark", static_cast<int>(core::ReadingBackground::Dark));
-    connect(bgCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this, bgCombo](int idx) {
-        const auto bg = static_cast<core::ReadingBackground>(bgCombo->itemData(idx).toInt());
+    backgroundCombo_ = new QComboBox(this);
+    backgroundCombo_->addItem("Light", static_cast<int>(core::ReadingBackground::Light));
+    backgroundCombo_->addItem("Sepia", static_cast<int>(core::ReadingBackground::Sepia));
+    backgroundCombo_->addItem("Dark", static_cast<int>(core::ReadingBackground::Dark));
+    connect(backgroundCombo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
+        if (idx < 0) return;
+        const auto bg = static_cast<core::ReadingBackground>(backgroundCombo_->itemData(idx).toInt());
         canvas_->setReadingBackground(bg);
         settingsService_->setReadingBackground(bg);
+        scheduleSave();
     });
-    tbLayout->addWidget(bgCombo);
+    tbLayout->addWidget(backgroundCombo_);
 
     auto* bookmarkBtn = new QToolButton(this);
     bookmarkBtn->setIcon(IconProvider::icon(AppIcon::Bookmark, iconColor));
@@ -176,11 +202,23 @@ void ReaderView::setupUi() {
     auto* leftLayout = new QVBoxLayout(leftPanelContainer_);
     leftLayout->setContentsMargins(8, 8, 8, 8);
 
-    pagesList_ = new QListWidget(this);
-    connect(pagesList_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
-        canvas_->goToPage(item->data(Qt::UserRole).toInt());
+    pagesView_ = new QListView(this);
+    pagesView_->setModel(pageModel_);
+    pagesView_->setUniformItemSizes(false);
+    pagesView_->setIconSize(QSize(96, 124));
+    pagesView_->setSpacing(2);
+    connect(pagesView_, &QListView::clicked, this, [this](const QModelIndex& index) {
+        if (!index.isValid()) return;
+        canvas_->goToPage(index.row());
     });
-    leftStack_->addWidget(pagesList_);
+    connect(pagesView_, &QListView::activated, this, [this](const QModelIndex& index) {
+        if (!index.isValid()) return;
+        canvas_->goToPage(index.row());
+    });
+    connect(pageModel_, &PageListModel::thumbnailLoaded, this, [this](int) {
+        // The view repaints itself when the model emits dataChanged.
+    });
+    leftStack_->addWidget(pagesView_);
 
     outlineTree_ = new QTreeWidget(this);
     outlineTree_->setHeaderHidden(true);
@@ -199,14 +237,38 @@ void ReaderView::setupUi() {
     auto* searchWidget = new QWidget(this);
     auto* searchLayout = new QVBoxLayout(searchWidget);
     searchLayout->setContentsMargins(0, 0, 0, 0);
+    searchLayout->setSpacing(4);
     searchInput_ = new QLineEdit(searchWidget);
     searchInput_->setPlaceholderText("Search text...");
     connect(searchInput_, &QLineEdit::returnPressed, this, &ReaderView::onSearchTriggered);
+
+    auto* searchOptions = new QHBoxLayout();
+    searchOptions->setContentsMargins(0, 0, 0, 0);
+    caseSensitiveCheck_ = new QCheckBox("Aa", searchWidget);
+    caseSensitiveCheck_->setToolTip("Case sensitive");
+    wholeWordCheck_ = new QCheckBox("Word", searchWidget);
+    wholeWordCheck_->setToolTip("Whole word");
+    auto* prevMatchBtn = new QToolButton(searchWidget);
+    prevMatchBtn->setText(QStringLiteral("\u25B2"));
+    prevMatchBtn->setToolTip("Previous match");
+    connect(prevMatchBtn, &QToolButton::clicked, this, &ReaderView::onPreviousMatch);
+    auto* nextMatchBtn = new QToolButton(searchWidget);
+    nextMatchBtn->setText(QStringLiteral("\u25BC"));
+    nextMatchBtn->setToolTip("Next match");
+    connect(nextMatchBtn, &QToolButton::clicked, this, &ReaderView::onNextMatch);
+    searchOptions->addWidget(caseSensitiveCheck_);
+    searchOptions->addWidget(wholeWordCheck_);
+    searchOptions->addStretch();
+    searchOptions->addWidget(prevMatchBtn);
+    searchOptions->addWidget(nextMatchBtn);
+    searchLayout->addLayout(searchOptions);
+
+    searchSummaryLabel_ = new QLabel("0 results", searchWidget);
     searchResultsList_ = new QListWidget(searchWidget);
     connect(searchResultsList_, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
-        canvas_->goToPage(item->data(Qt::UserRole).toInt());
+        showSearchResult(searchResultsList_->row(item));
     });
-    searchLayout->addWidget(searchInput_);
+    searchLayout->addWidget(searchSummaryLabel_);
     searchLayout->addWidget(searchResultsList_, 1);
     leftStack_->addWidget(searchWidget);
 
@@ -272,16 +334,37 @@ void ReaderView::setupUi() {
         pageSpin_->blockSignals(true);
         pageSpin_->setValue(page + 1);
         pageSpin_->blockSignals(false);
+        scheduleSave();
     });
     connect(canvas_, &DocumentCanvas::zoomChanged, this, [this](double zoom) {
         zoomLabel_->setText(QString::number(static_cast<int>(std::round(zoom * 100.0))) + "%");
+        scheduleSave();
+    });
+    connect(canvas_, &DocumentCanvas::viewStateChanged, this, &ReaderView::scheduleSave);
+
+    connect(searchController_, &SearchController::resultsBatch, this, &ReaderView::appendSearchResults);
+    connect(searchController_, &SearchController::failed, this, [this](const QString& message) {
+        searchSummaryLabel_->setText(message);
+        statusLabel_->setText(message);
+    });
+    connect(searchController_, &SearchController::finished, this, [this](int total, bool cancelled) {
+        searchSummaryLabel_->setText(
+            cancelled ? QStringLiteral("Search cancelled")
+                      : QStringLiteral("%1 matches").arg(total));
+        statusLabel_->setText(searchSummaryLabel_->text());
+        if (!cancelled && total > 0 && currentMatch_ < 0) {
+            showSearchResult(0);
+        }
     });
 }
 
 void ReaderView::loadSession(const application::OpenedDocumentSession& session) {
+    loadingSession_ = true;
     documentId_ = session.documentId;
     filePath_ = session.filePath;
     document_ = session.document;
+
+    session_->begin(documentId_);
 
     const auto meta = document_->metadata();
     const QString displayTitle = meta.title.empty()
@@ -290,42 +373,83 @@ void ReaderView::loadSession(const application::OpenedDocumentSession& session) 
     titleLabel_->setText(displayTitle);
 
     canvas_->setDocument(documentId_, document_);
+    pageModel_->setDocument(documentId_, document_);
+    searchController_->setDocument(document_);
+
     const int count = document_->pageCount();
     pageSpin_->setMaximum(std::max(1, count));
     pageTotalLabel_->setText("/ " + QString::number(count));
 
-    pagesList_->clear();
-    for (int i = 0; i < count; ++i) {
-        auto* item = new QListWidgetItem("Page " + QString::number(i + 1), pagesList_);
-        item->setData(Qt::UserRole, i);
-    }
-
-    if (session.lastPosition.has_value()) {
-        canvas_->setViewMode(session.lastPosition->viewMode);
-        canvas_->setZoomMode(session.lastPosition->zoomMode);
-        if (session.lastPosition->zoomMode == core::ZoomMode::Custom) {
-            canvas_->setZoomFactor(session.lastPosition->zoomFactor);
-        }
-        canvas_->goToPage(session.lastPosition->pageIndex);
-    }
+    restoreReadingState(session.lastPosition);
 
     populateOutline();
     populateBookmarks();
     populateAttachments();
     populateInspector();
+    loadingSession_ = false;
+}
+
+void ReaderView::restoreReadingState(const std::optional<domain::ReadingPosition>& position) {
+    const auto background = position.has_value()
+        ? position->background
+        : settingsService_->readingBackground();
+    canvas_->setReadingBackground(background);
+    setReadingBackgroundSelection(background);
+
+    if (!position.has_value()) {
+        return;
+    }
+
+    canvas_->setViewMode(position->viewMode);
+    canvas_->setZoomMode(position->zoomMode);
+    if (position->zoomMode == core::ZoomMode::Custom) {
+        canvas_->setZoomFactor(position->zoomFactor);
+    }
+    canvas_->setRotation(position->rotation);
+    canvas_->goToPage(position->pageIndex);
+    if (position->scrollOffsetY > 0.0) {
+        canvas_->restoreScrollOffset(position->scrollOffsetY);
+    }
+
+    const int index = viewCombo_->findData(static_cast<int>(position->viewMode));
+    if (index >= 0) {
+        viewCombo_->blockSignals(true);
+        viewCombo_->setCurrentIndex(index);
+        viewCombo_->blockSignals(false);
+        modeLabel_->setText(viewCombo_->currentText());
+    }
+}
+
+void ReaderView::setReadingBackgroundSelection(core::ReadingBackground background) {
+    const int index = backgroundCombo_->findData(static_cast<int>(background));
+    if (index < 0) return;
+    backgroundCombo_->blockSignals(true);
+    backgroundCombo_->setCurrentIndex(index);
+    backgroundCombo_->blockSignals(false);
+}
+
+domain::ReadingPosition ReaderView::currentPosition() const {
+    domain::ReadingPosition position;
+    position.documentId = documentId_;
+    position.pageIndex = canvas_->currentPage();
+    position.scrollOffsetY = static_cast<double>(canvas_->scrollOffsetY());
+    position.zoomFactor = canvas_->effectiveZoom();
+    position.zoomMode = canvas_->zoomMode();
+    position.viewMode = canvas_->viewMode();
+    position.rotation = canvas_->rotation();
+    position.background = canvas_->readingBackground();
+    position.updatedAtEpochMs = QDateTime::currentMSecsSinceEpoch();
+    return position;
+}
+
+void ReaderView::scheduleSave() {
+    if (loadingSession_ || documentId_.empty() || !document_) return;
+    session_->schedule(currentPosition());
 }
 
 void ReaderView::saveCurrentPosition() {
     if (documentId_.empty() || !document_) return;
-    domain::ReadingPosition pos;
-    pos.documentId = documentId_;
-    pos.pageIndex = canvas_->currentPage();
-    pos.zoomFactor = canvas_->effectiveZoom();
-    pos.zoomMode = canvas_->zoomMode();
-    pos.viewMode = canvas_->viewMode();
-    pos.rotation = canvas_->rotation();
-    pos.updatedAtEpochMs = QDateTime::currentMSecsSinceEpoch();
-    (void)docService_->saveReadingPosition(pos);
+    session_->saveNow(currentPosition());
 }
 
 void ReaderView::focusSearch() {
@@ -375,64 +499,119 @@ void ReaderView::setRightPanelVisible(bool visible) {
 
 void ReaderView::onAddBookmark() {
     if (documentId_.empty()) return;
-    domain::Bookmark b;
-    b.id = QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
-    b.documentId = documentId_;
-    b.pageIndex = canvas_->currentPage();
-    b.title = "Page " + std::to_string(b.pageIndex + 1);
-    b.createdAtEpochMs = QDateTime::currentMSecsSinceEpoch();
-    (void)docService_->addBookmark(b);
+    domain::Bookmark bookmark;
+    bookmark.id = QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
+    bookmark.documentId = documentId_;
+    bookmark.pageIndex = canvas_->currentPage();
+    bookmark.title = "Page " + std::to_string(bookmark.pageIndex + 1);
+    bookmark.createdAtEpochMs = QDateTime::currentMSecsSinceEpoch();
+    (void)docService_->addBookmark(bookmark);
     populateBookmarks();
 }
 
 void ReaderView::onSearchTriggered() {
-    searchResultsList_->clear();
+    clearSearchResults();
     if (!document_) return;
-    const std::string query = searchInput_->text().toStdString();
-    if (query.empty()) return;
+    const QString query = searchInput_->text().trimmed();
+    if (query.isEmpty()) return;
 
-    auto res = document_->search(query);
-    if (!res.has_value()) {
-        statusLabel_->setText(QString::fromStdString(res.error().message));
-        return;
+    statusLabel_->setText("Searching...");
+    searchSummaryLabel_->setText("Searching...");
+    searchController_->start(
+        query,
+        caseSensitiveCheck_->isChecked(),
+        wholeWordCheck_->isChecked());
+}
+
+void ReaderView::clearSearchResults() {
+    searchResultsList_->clear();
+    searchResults_.clear();
+    currentMatch_ = -1;
+    canvas_->clearSearchHighlights();
+    if (searchSummaryLabel_) {
+        searchSummaryLabel_->setText("0 results");
     }
-    for (const auto& r : *res) {
+}
+
+void ReaderView::appendSearchResults(const std::vector<domain::SearchResult>& results) {
+    constexpr std::size_t kMaxVisibleResults = 5000;
+    for (const auto& result : results) {
+        if (searchResults_.size() >= kMaxVisibleResults) break;
+        searchResults_.push_back(result);
+        const QString snippet = result.contextSnippet.empty()
+            ? QString::fromStdString(result.matchText)
+            : QString::fromStdString(result.contextSnippet);
         auto* item = new QListWidgetItem(
-            QString("Page %1: %2").arg(r.pageIndex + 1).arg(QString::fromStdString(r.contextSnippet)),
+            QStringLiteral("Page %1: %2").arg(result.pageIndex + 1).arg(snippet),
             searchResultsList_);
-        item->setData(Qt::UserRole, r.pageIndex);
+        item->setData(Qt::UserRole, static_cast<int>(searchResults_.size() - 1));
     }
+    searchSummaryLabel_->setText(QStringLiteral("%1 matches").arg(static_cast<int>(searchResults_.size())));
+}
+
+void ReaderView::showSearchResult(int index) {
+    if (index < 0 || index >= static_cast<int>(searchResults_.size())) return;
+    currentMatch_ = index;
+    const auto& result = searchResults_[static_cast<std::size_t>(index)];
+    canvas_->goToPage(result.pageIndex);
+    canvas_->setSearchHighlights(result.pageIndex, result.boundingBoxes);
+    searchResultsList_->setCurrentRow(index);
+    if (auto* item = searchResultsList_->item(index); item) {
+        searchResultsList_->scrollToItem(item);
+    }
+    statusLabel_->setText(
+        QStringLiteral("Match %1 of %2").arg(index + 1).arg(searchResults_.size()));
+}
+
+void ReaderView::onNextMatch() {
+    if (searchResults_.empty()) return;
+    showSearchResult((currentMatch_ + 1) % static_cast<int>(searchResults_.size()));
+}
+
+void ReaderView::onPreviousMatch() {
+    if (searchResults_.empty()) return;
+    const int count = static_cast<int>(searchResults_.size());
+    showSearchResult((currentMatch_ <= 0) ? count - 1 : currentMatch_ - 1);
 }
 
 void ReaderView::populateOutline() {
     outlineTree_->clear();
     if (!document_) return;
-    auto res = document_->outline();
-    if (!res.has_value()) return;
-    for (const auto& o : *res) {
-        auto* item = new QTreeWidgetItem(outlineTree_, QStringList(QString::fromStdString(o.title)));
-        item->setData(0, Qt::UserRole, o.pageIndex);
-    }
+    auto result = document_->outline();
+    if (!result.has_value()) return;
+
+    std::function<void(QTreeWidgetItem*, const std::vector<domain::OutlineItem>&)> appendItems;
+    appendItems = [&](QTreeWidgetItem* parent, const std::vector<domain::OutlineItem>& items) {
+        for (const auto& outline : items) {
+            auto* item = parent
+                ? new QTreeWidgetItem(parent, QStringList(QString::fromStdString(outline.title)))
+                : new QTreeWidgetItem(outlineTree_, QStringList(QString::fromStdString(outline.title)));
+            item->setData(0, Qt::UserRole, outline.pageIndex);
+            appendItems(item, outline.children);
+        }
+    };
+    appendItems(nullptr, *result);
 }
 
 void ReaderView::populateBookmarks() {
     bookmarksList_->clear();
     if (documentId_.empty()) return;
-    auto res = docService_->bookmarksFor(documentId_);
-    if (!res.has_value()) return;
-    for (const auto& b : *res) {
-        auto* item = new QListWidgetItem(QString::fromStdString(b.title), bookmarksList_);
-        item->setData(Qt::UserRole, b.pageIndex);
+    auto result = docService_->bookmarksFor(documentId_);
+    if (!result.has_value()) return;
+    for (const auto& bookmark : *result) {
+        auto* item = new QListWidgetItem(
+            QString::fromStdString(bookmark.title), bookmarksList_);
+        item->setData(Qt::UserRole, bookmark.pageIndex);
     }
 }
 
 void ReaderView::populateAttachments() {
     attachmentsList_->clear();
     if (!document_) return;
-    auto res = document_->attachments();
-    if (!res.has_value()) return;
-    for (const auto& a : *res) {
-        new QListWidgetItem(QString::fromStdString(a.name), attachmentsList_);
+    auto result = document_->attachments();
+    if (!result.has_value()) return;
+    for (const auto& attachment : *result) {
+        new QListWidgetItem(QString::fromStdString(attachment.name), attachmentsList_);
     }
 }
 

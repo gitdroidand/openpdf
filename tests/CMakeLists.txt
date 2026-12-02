@@ -10,6 +10,19 @@ target_link_libraries(test_core_rendering
 openpdf_deploy_runtime(test_core_rendering)
 add_test(NAME test_core_rendering COMMAND test_core_rendering)
 
+add_executable(test_reader_services
+    unit/test_reader_services.cpp
+)
+target_link_libraries(test_reader_services
+    PRIVATE
+        openpdf_ui
+        Qt6::Widgets
+        Qt6::Concurrent
+        Qt6::Test
+)
+openpdf_deploy_runtime(test_reader_services)
+add_test(NAME test_reader_services COMMAND test_reader_services)
+
 add_executable(test_platform
     unit/test_platform.cpp
 )

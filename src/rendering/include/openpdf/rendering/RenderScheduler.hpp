@@ -5,6 +5,8 @@
 #include "openpdf/rendering/RenderCache.hpp"
 #include <atomic>
 #include <condition_variable>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -23,6 +25,11 @@ struct RenderRequest {
     std::function<void(const RenderCacheKey&, core::Result<engine::RenderedBitmap>)> onComplete;
 };
 
+/// Prioritized, cancellable background renderer.
+///
+/// Cancellation is scoped to a document and/or an explicit key set. Jobs that
+/// are no longer needed are removed from the queue and their in-flight cancel
+/// flag is raised; unrelated documents continue rendering.
 class RenderScheduler {
 public:
     explicit RenderScheduler(std::shared_ptr<RenderCache> cache, int workerCount = 2);
@@ -32,8 +39,25 @@ public:
     RenderScheduler& operator=(const RenderScheduler&) = delete;
 
     void enqueue(RenderRequest request);
+
+    /// Cancels queued and active jobs belonging to `documentId` only.
     void cancelDocument(const std::string& documentId);
+
+    /// Cancels document jobs except the supplied keys. Used when the viewport
+    /// moves: obsolete requests are dropped while desired pages keep rendering.
+    void cancelDocumentExcept(
+        const std::string& documentId,
+        const std::unordered_set<RenderCacheKey, RenderCacheKeyHash>& keep,
+        bool preserveThumbnails = true);
+
+    /// Cancels one exact rendering request.
+    void cancel(const RenderCacheKey& key);
+
     void cancelAll();
+
+    [[nodiscard]] std::size_t queuedCount() const;
+    [[nodiscard]] std::size_t inFlightCount() const;
+    [[nodiscard]] bool isInFlight(const RenderCacheKey& key) const;
 
 private:
     struct QueuedJob {
@@ -49,14 +73,24 @@ private:
         }
     };
 
+    struct ActiveJob {
+        RenderCacheKey key;
+        std::shared_ptr<std::atomic_bool> cancelled;
+    };
+
     void workerLoop();
+    void removeActiveLocked(const RenderCacheKey& key);
+    void removeQueuedLocked(
+        const std::string& documentId,
+        const std::unordered_set<RenderCacheKey, RenderCacheKeyHash>* keep,
+        bool preserveThumbnails = false);
 
     std::shared_ptr<RenderCache> cache_;
     mutable std::mutex mutex_;
     std::condition_variable cv_;
     std::priority_queue<QueuedJob> queue_;
     std::unordered_set<RenderCacheKey, RenderCacheKeyHash> inFlight_;
-    std::vector<std::shared_ptr<std::atomic_bool>> activeFlags_;
+    std::vector<ActiveJob> activeJobs_;
     bool stopping_{false};
     uint64_t nextSeq_{0};
     std::vector<std::thread> workers_;

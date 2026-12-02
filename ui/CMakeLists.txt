@@ -6,7 +6,10 @@ add_library(openpdf_ui STATIC
     library/DocumentInfoDialog.cpp
     home/HomeScreen.cpp
     reader/DocumentCanvas.cpp
+    reader/PageListModel.cpp
+    reader/ReaderSession.cpp
     reader/ReaderView.cpp
+    reader/SearchController.cpp
     mainwindow/MainWindow.cpp
 )
 
@@ -28,4 +31,5 @@ target_link_libraries(openpdf_ui
         Qt6::Gui
         Qt6::Widgets
         Qt6::Svg
+        Qt6::Concurrent
 )

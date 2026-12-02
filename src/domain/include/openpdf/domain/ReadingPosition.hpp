@@ -14,6 +14,7 @@ struct ReadingPosition {
     core::ZoomMode zoomMode{core::ZoomMode::FitWidth};
     core::ViewMode viewMode{core::ViewMode::Continuous};
     core::Rotation rotation{core::Rotation::Deg0};
+    core::ReadingBackground background{core::ReadingBackground::Light};
     int64_t updatedAtEpochMs{0};
 };
 

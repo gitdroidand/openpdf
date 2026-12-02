@@ -7,6 +7,8 @@
 #include <QFile>
 #include <QPainter>
 #include <QPdfWriter>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -101,13 +103,69 @@ private slots:
         domain::ReadingPosition pos;
         pos.documentId = "doc-abc";
         pos.pageIndex = 5;
+        pos.scrollOffsetY = 1234.5;
         pos.zoomFactor = 1.25;
+        pos.zoomMode = core::ZoomMode::Custom;
+        pos.viewMode = core::ViewMode::TwoPage;
+        pos.rotation = core::Rotation::Deg90;
+        pos.background = core::ReadingBackground::Sepia;
         QVERIFY(repo.saveReadingPosition(pos).has_value());
 
         auto loaded = repo.loadReadingPosition("doc-abc");
         QVERIFY(loaded.has_value());
         QVERIFY(loaded->has_value());
         QCOMPARE((*loaded)->pageIndex, 5);
+        QCOMPARE((*loaded)->scrollOffsetY, 1234.5);
+        QCOMPARE((*loaded)->zoomFactor, 1.25);
+        QCOMPARE((*loaded)->zoomMode, core::ZoomMode::Custom);
+        QCOMPARE((*loaded)->viewMode, core::ViewMode::TwoPage);
+        QCOMPARE((*loaded)->rotation, core::Rotation::Deg90);
+        QCOMPARE((*loaded)->background, core::ReadingBackground::Sepia);
+    }
+
+    void testLegacyReadingPositionSchemaMigration() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto dbPath = std::filesystem::path((dir.path() + "/legacy.db").toStdString());
+
+        // Simulate a database created before the background column existed.
+        {
+            QSqlDatabase legacy = QSqlDatabase::addDatabase("QSQLITE", "legacy-reader-test");
+            legacy.setDatabaseName(QString::fromStdString(dbPath.string()));
+            QVERIFY(legacy.open());
+            QSqlQuery query(legacy);
+            QVERIFY(query.exec(
+                "CREATE TABLE reading_positions ("
+                "document_id TEXT PRIMARY KEY,"
+                "page_index INTEGER NOT NULL DEFAULT 0,"
+                "scroll_offset_y REAL NOT NULL DEFAULT 0.0,"
+                "zoom_factor REAL NOT NULL DEFAULT 1.0,"
+                "zoom_mode INTEGER NOT NULL DEFAULT 1,"
+                "view_mode INTEGER NOT NULL DEFAULT 0,"
+                "rotation INTEGER NOT NULL DEFAULT 0,"
+                "updated_at_ms INTEGER NOT NULL DEFAULT 0)"));
+            QVERIFY(query.exec(
+                "INSERT INTO reading_positions VALUES ('legacy-doc', 7, 88.0, 1.5, 0, 1, 90, 1)"));
+            legacy.close();
+        }
+        QSqlDatabase::removeDatabase("legacy-reader-test");
+
+        infrastructure::SqliteWorkspaceRepository repo(dbPath);
+        QVERIFY(repo.initialize().has_value());
+
+        auto loaded = repo.loadReadingPosition("legacy-doc");
+        QVERIFY(loaded.has_value());
+        QVERIFY(loaded->has_value());
+        QCOMPARE((*loaded)->pageIndex, 7);
+        QCOMPARE((*loaded)->scrollOffsetY, 88.0);
+        QCOMPARE((*loaded)->rotation, core::Rotation::Deg90);
+        QCOMPARE((*loaded)->background, core::ReadingBackground::Light);
+
+        domain::ReadingPosition updated = **loaded;
+        updated.background = core::ReadingBackground::Dark;
+        QVERIFY(repo.saveReadingPosition(updated).has_value());
+        QCOMPARE(repo.loadReadingPosition("legacy-doc")->value().background,
+                 core::ReadingBackground::Dark);
     }
 
     void testLibraryRecursiveScanAndThumbnails() {

@@ -10,7 +10,9 @@ using PageIndex = int;
 enum class ViewMode {
     Continuous,
     SinglePage,
-    TwoPage
+    TwoPage,
+    /// First page shown alone, followed by two-page spreads.
+    CoverPage
 };
 
 enum class ZoomMode {
