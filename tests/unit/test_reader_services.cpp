@@ -4,10 +4,12 @@
 #include "openpdf/rendering/PageLayoutEngine.hpp"
 #include "openpdf/rendering/RenderCache.hpp"
 #include "openpdf/rendering/RenderScheduler.hpp"
+#include "reader/DocumentCanvas.hpp"
 #include "reader/PageListModel.hpp"
 #include "reader/SearchController.hpp"
 #include <QElapsedTimer>
 #include <QSignalSpy>
+#include <QThread>
 #include <QtTest/QtTest>
 #include <atomic>
 #include <chrono>
@@ -79,6 +81,11 @@ public:
     }
 
     core::Result<std::vector<core::SizeF>> pageSizes() const override {
+        pageSizesCalls.fetch_add(1, std::memory_order_relaxed);
+        if (QCoreApplication::instance() &&
+            QThread::currentThread() == QCoreApplication::instance()->thread()) {
+            pageSizesOnGuiThread.store(true, std::memory_order_relaxed);
+        }
         std::vector<core::SizeF> sizes;
         sizes.reserve(static_cast<std::size_t>(pages_));
         for (int i = 0; i < pages_; ++i) {
@@ -120,6 +127,8 @@ public:
     }
 
     int searchDelayMs{0};
+    mutable std::atomic<int> pageSizesCalls{0};
+    mutable std::atomic_bool pageSizesOnGuiThread{false};
 
 private:
     int pages_;
@@ -487,6 +496,7 @@ private slots:
         ui::PageListModel model(cache, scheduler);
         model.setDocument("page-model-doc", document);
 
+        QCOMPARE(document->pageSizesCalls.load(std::memory_order_relaxed), 0);
         QCOMPARE(model.rowCount(), 5000);
         QCOMPARE(model.data(model.index(3, 0), ui::PageListModel::PageIndexRole).toInt(), 3);
 
@@ -494,9 +504,24 @@ private slots:
         model.data(model.index(3, 0), Qt::DecorationRole);
         QVERIFY(loaded.wait(3000));
         QVERIFY(cache->getShared(keyFor("page-model-doc", 3, true)));
+        QCOMPARE(document->pageSizesCalls.load(std::memory_order_relaxed), 0);
 
         model.clear();
         QCOMPARE(model.rowCount(), 0);
+    }
+
+    void testCanvasLoadsPageGeometryOffGuiThread() {
+        auto cache = std::make_shared<RenderCache>(1 << 20);
+        auto scheduler = std::make_shared<RenderScheduler>(cache, 1);
+        auto document = std::make_shared<SimpleDocument>(12000);
+        ui::DocumentCanvas canvas(cache, scheduler);
+        canvas.resize(900, 700);
+        canvas.setDocument("async-geometry-doc", document);
+
+        QTRY_VERIFY_WITH_TIMEOUT(canvas.isLayoutReady(), 10000);
+        QCOMPARE(document->pageSizesCalls.load(std::memory_order_relaxed), 1);
+        QVERIFY(!document->pageSizesOnGuiThread.load(std::memory_order_relaxed));
+        QCOMPARE(canvas.pageCount(), 12000);
     }
 
     void testSearchSurvivesExternalDocumentReset() {

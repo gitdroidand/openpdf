@@ -95,9 +95,14 @@ Thread-safe LRU keyed by `RenderCacheKey`.
 `QListWidgetItem`s. `DecorationRole` returns a cached thumbnail when present;
 otherwise it enqueues one shared-cache thumbnail render and returns no icon.
 When the render completes the row emits `dataChanged`. A model reset cancels
-its pending thumbnail keys. On document open, ReaderView obtains page geometry
-once and supplies the same validated size vector to both the canvas and this
-model, avoiding duplicate full-document PDFium page-size queries.
+its pending thumbnail keys. Page geometry is retrieved asynchronously by DocumentCanvas and never queried
+by the page model. Thumbnail requests use a fixed target scale; PDFium retains
+the actual page aspect ratio. This keeps model resets and document opening free
+of document-wide geometry work on the GUI thread. Geometry is currently fetched
+in one background pass rather than lazily per page: exact continuous-page
+positions and Fit Width currently depend on knowing every page's dimensions.
+The important change in this milestone is that both extraction and O(n) layout
+construction happen off the GUI thread.
 
 ### SearchController
 
@@ -121,8 +126,12 @@ switch and application close (both paths call `saveCurrentPosition()`).
 ## Rendering Lifecycle
 
 1. `ReaderView::loadSession()` hands the document id and `IPdfDocument` to the
-   canvas, page model, and search controller.
-2. Canvas calls `PageLayoutEngine::configure()` with bulk page sizes.
+   canvas, page model, and search controller without querying page geometry.
+2. Canvas requests page sizes on a QtConcurrent worker. Once available, it builds
+   the complete layout on a worker and installs the finished layout by moving its
+   owned vectors on the GUI thread. A 40 ms debounce coalesces rapid resize/zoom
+   changes; superseded geometry/layout tasks are ignored by generation tokens.
+   The document remains alive through each task's shared ownership.
 3. `requestVisiblePages()` turns the visible/neighbour set into cache lookups
    and `RenderRequest`s.
 4. A scheduler worker loads the page, validates scale/DPI/dimensions, renders
@@ -199,8 +208,11 @@ round-tripping and migration from a pre-`background` database schema.
 - Extracted text and search results are not persisted or cached across
   searches; each search re-extracts text page by page.
 - Continuous layout recalculates all page rectangles when zoom, viewport,
-  rotation, or page sizes change; the binary-search index keeps per-frame
-  queries cheap, but a full relayout remains `O(n)`.
+  rotation, or page sizes change. Initial geometry extraction and layout builds
+  run off the GUI thread; viewport queries remain binary-search based.
+- Page geometry is still collected as a full-document background pass. True
+  per-page lazy geometry requires estimated page extents plus an indexed prefix
+  structure and scroll-anchor correction; it is not implemented yet.
 - A single page render is capped at 64 MiB of BGRA pixel storage and 12,000 px
   per dimension. Oversized requests fail with an out-of-memory result; callers
   should request a lower scale rather than retrying unchanged.

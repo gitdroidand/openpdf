@@ -9,10 +9,12 @@
 #include "reader/AsyncLifetime.hpp"
 #include <QAbstractScrollArea>
 #include <QColor>
+#include <QTimer>
 #include <QPainter>
 #include <QImage>
 #include <memory>
 #include <string>
+#include <cstdint>
 #include <unordered_set>
 #include <vector>
 
@@ -54,6 +56,7 @@ public:
 
     [[nodiscard]] core::PageIndex currentPage() const noexcept { return currentPage_; }
     [[nodiscard]] int pageCount() const noexcept { return pageCount_; }
+    [[nodiscard]] bool isLayoutReady() const noexcept { return layoutReady_; }
     [[nodiscard]] double effectiveZoom() const noexcept { return layout_.effectiveZoom(); }
     [[nodiscard]] core::ViewMode viewMode() const noexcept { return config_.viewMode; }
     [[nodiscard]] core::ZoomMode zoomMode() const noexcept { return config_.zoomMode; }
@@ -83,6 +86,9 @@ protected:
 private:
     void updateScrollBars();
     void requestVisiblePages();
+    void loadPageGeometryAsync();
+    void scheduleLayoutBuild();
+    void buildLayoutAsync();
     void applyLayoutChange(bool preserveAnchor);
     void notifyViewStateChanged();
     [[nodiscard]] QColor readingBgColor() const noexcept;
@@ -105,6 +111,14 @@ private:
     core::ReadingBackground readingBg_{core::ReadingBackground::Light};
     core::PageIndex currentPage_{0};
     int pageCount_{0};
+    std::shared_ptr<const std::vector<core::SizeF>> pageSizes_;
+    std::uint64_t documentGeneration_{0};
+    std::uint64_t layoutGeneration_{0};
+    bool layoutReady_{false};
+    bool pendingScrollRestore_{false};
+    QTimer layoutBuildDebounce_;
+    double pendingScrollX_{0.0};
+    double pendingScrollY_{0.0};
 
     std::vector<core::RectF> searchBoxes_;
     core::PageIndex searchPage_{-1};

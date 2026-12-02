@@ -373,17 +373,8 @@ void ReaderView::loadSession(const application::OpenedDocumentSession& session) 
     titleLabel_->setText(displayTitle);
 
     const int count = document_->pageCount();
-    std::vector<core::SizeF> pageSizes;
-    if (count > 0) {
-        auto loadedPageSizes = document_->pageSizes();
-        if (loadedPageSizes.has_value() && static_cast<int>(loadedPageSizes->size()) == count) {
-            pageSizes = std::move(*loadedPageSizes);
-        } else {
-            pageSizes.assign(static_cast<std::size_t>(count), core::SizeF{612.0, 792.0});
-        }
-    }
-    canvas_->setDocument(documentId_, document_, pageSizes);
-    pageModel_->setDocument(documentId_, document_, std::move(pageSizes));
+    canvas_->setDocument(documentId_, document_);
+    pageModel_->setDocument(documentId_, document_);
     searchController_->setDocument(document_);
     pageSpin_->setMaximum(std::max(1, count));
     pageTotalLabel_->setText("/ " + QString::number(count));

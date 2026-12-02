@@ -3,6 +3,8 @@
 #include <QPainter>
 #include <QScrollBar>
 #include <QWheelEvent>
+#include <QMetaObject>
+#include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
@@ -39,6 +41,9 @@ DocumentCanvas::DocumentCanvas(
     , cache_(std::move(cache))
     , scheduler_(std::move(scheduler))
     , lifetime_(std::make_shared<AsyncLifetime>()) {
+    layoutBuildDebounce_.setSingleShot(true);
+    connect(&layoutBuildDebounce_, &QTimer::timeout,
+            this, &DocumentCanvas::buildLayoutAsync);
     setFocusPolicy(Qt::StrongFocus);
     viewport()->setAutoFillBackground(false);
     config_.dpi = logicalDpiX() > 0 ? logicalDpiX() : 96.0;
@@ -62,26 +67,31 @@ void DocumentCanvas::setDocument(
         scheduler_->cancelDocument(documentId_);
     }
 
+    layoutBuildDebounce_.stop();
+    ++documentGeneration_;
+    ++layoutGeneration_;
     documentId_ = documentId;
     document_ = std::move(document);
     currentPage_ = 0;
     pageCount_ = document_ ? std::max(0, document_->pageCount()) : 0;
     config_.dpi = logicalDpiX() > 0 ? logicalDpiX() : 96.0;
+    pageSizes_.reset();
+    layoutReady_ = false;
+    pendingScrollRestore_ = false;
+    layout_.setPageSizes({});
 
-    if (document_ && pageCount_ > 0 && static_cast<int>(sizes.size()) != pageCount_) {
-        auto pageSizes = document_->pageSizes();
-        if (pageSizes.has_value() && static_cast<int>(pageSizes->size()) == pageCount_) {
-            sizes = std::move(*pageSizes);
+    if (document_ && pageCount_ > 0) {
+        if (static_cast<int>(sizes.size()) == pageCount_) {
+            pageSizes_ = std::make_shared<const std::vector<core::SizeF>>(std::move(sizes));
+            scheduleLayoutBuild();
         } else {
-            sizes.assign(static_cast<std::size_t>(pageCount_), core::SizeF{612.0, 792.0});
+            loadPageGeometryAsync();
         }
+    } else if (document_) {
+        layout_.configure(config_,
+            {static_cast<double>(viewport()->width()), static_cast<double>(viewport()->height())}, {});
+        layoutReady_ = true;
     }
-
-    layout_.configure(
-        config_,
-        {static_cast<double>(viewport()->width()), static_cast<double>(viewport()->height())},
-        std::move(sizes));
-    layout_.setCurrentPage(0);
     updateScrollBars();
     horizontalScrollBar()->setValue(0);
     verticalScrollBar()->setValue(0);
@@ -96,12 +106,98 @@ void DocumentCanvas::setDocument(
     emit zoomChanged(layout_.effectiveZoom());
 }
 
+void DocumentCanvas::loadPageGeometryAsync() {
+    if (!document_ || pageCount_ <= 0) return;
+    const auto document = document_;
+    const auto lifetime = lifetime_;
+    const auto generation = documentGeneration_;
+    const int expectedCount = pageCount_;
+
+    QtConcurrent::run([this, document, lifetime, generation, expectedCount]() {
+        std::vector<core::SizeF> sizes;
+        auto result = document->pageSizes();
+        if (result.has_value() && static_cast<int>(result->size()) == expectedCount) {
+            sizes = std::move(*result);
+        } else {
+            sizes.assign(static_cast<std::size_t>(expectedCount), core::SizeF{612.0, 792.0});
+        }
+        auto sharedSizes = std::make_shared<const std::vector<core::SizeF>>(std::move(sizes));
+        postIfAlive(lifetime, this, [this, generation, sharedSizes]() {
+            if (generation != documentGeneration_ || !document_) return;
+            pageSizes_ = sharedSizes;
+            scheduleLayoutBuild();
+        });
+    });
+}
+
+void DocumentCanvas::scheduleLayoutBuild() {
+    if (!pageSizes_ || !document_) return;
+    ++layoutGeneration_;
+    layoutBuildDebounce_.start(40);
+}
+
+void DocumentCanvas::buildLayoutAsync() {
+    if (!pageSizes_ || !document_) return;
+    const auto sizes = pageSizes_;
+    const auto lifetime = lifetime_;
+    const auto documentGeneration = documentGeneration_;
+    const auto layoutGeneration = layoutGeneration_;
+    const auto config = config_;
+    const core::SizeF viewportSize{
+        static_cast<double>(viewport()->width()),
+        static_cast<double>(viewport()->height())};
+    const auto currentPage = currentPage_;
+
+    QtConcurrent::run([this, sizes, lifetime, documentGeneration, layoutGeneration,
+                       config, viewportSize, currentPage]() {
+        auto builtLayout = std::make_shared<rendering::PageLayoutEngine>();
+        builtLayout->configure(config, viewportSize, *sizes);
+        builtLayout->setCurrentPage(currentPage);
+        postIfAlive(lifetime, this,
+            [this, documentGeneration, layoutGeneration, builtLayout]() {
+                if (documentGeneration != documentGeneration_ ||
+                    layoutGeneration != layoutGeneration_ || !document_) return;
+
+                const bool hadLayout = layoutReady_;
+                const auto anchor = hadLayout
+                    ? layout_.anchorAt(static_cast<double>(verticalScrollBar()->value()))
+                    : rendering::ScrollAnchor{currentPage_, 0.0};
+                layout_ = std::move(*builtLayout);
+                layoutReady_ = true;
+                updateScrollBars();
+
+                if (pendingScrollRestore_) {
+                    horizontalScrollBar()->setValue(roundedScrollBarValue(
+                        horizontalScrollBar(), pendingScrollX_));
+                    verticalScrollBar()->setValue(roundedScrollBarValue(
+                        verticalScrollBar(), pendingScrollY_));
+                    pendingScrollRestore_ = false;
+                } else if (hadLayout) {
+                    verticalScrollBar()->setValue(roundedScrollBarValue(
+                        verticalScrollBar(), layout_.scrollForAnchor(anchor)));
+                } else {
+                    goToPage(currentPage_);
+                }
+
+                requestVisiblePages();
+                viewport()->update();
+                emit zoomChanged(layout_.effectiveZoom());
+            });
+    });
+}
+
 void DocumentCanvas::clearDocument() {
     if (!documentId_.empty() && scheduler_) {
         scheduler_->cancelDocument(documentId_);
     }
+    layoutBuildDebounce_.stop();
+    ++documentGeneration_;
+    ++layoutGeneration_;
     documentId_.clear();
     document_.reset();
+    pageSizes_.reset();
+    layoutReady_ = false;
+    pendingScrollRestore_ = false;
     pageCount_ = 0;
     currentPage_ = 0;
     searchPage_ = -1;
@@ -114,7 +210,7 @@ void DocumentCanvas::clearDocument() {
 
 void DocumentCanvas::setViewMode(core::ViewMode mode) {
     config_.viewMode = mode;
-    layout_.setCurrentPage(currentPage_);
+    if (layoutReady_) layout_.setCurrentPage(currentPage_);
     applyLayoutChange(true);
     emit zoomChanged(layout_.effectiveZoom());
 }
@@ -134,7 +230,7 @@ void DocumentCanvas::setZoomFactor(double factor) {
 
 void DocumentCanvas::setRotation(core::Rotation rotation) {
     config_.rotation = rotation;
-    layout_.setCurrentPage(currentPage_);
+    if (layoutReady_) layout_.setCurrentPage(currentPage_);
     applyLayoutChange(true);
     emit zoomChanged(layout_.effectiveZoom());
 }
@@ -163,6 +259,11 @@ void DocumentCanvas::goToPage(core::PageIndex pageIndex) {
     if (pageCount_ <= 0) return;
     const int clamped = std::clamp(pageIndex, 0, pageCount_ - 1);
     currentPage_ = clamped;
+    if (!layoutReady_) {
+        emit currentPageChanged(currentPage_);
+        notifyViewStateChanged();
+        return;
+    }
     layout_.setCurrentPage(clamped);
     updateScrollBars();
 
@@ -209,6 +310,12 @@ void DocumentCanvas::restoreScrollOffset(double offsetY) {
 }
 
 void DocumentCanvas::restoreScrollOffset(double offsetX, double offsetY) {
+    if (!layoutReady_) {
+        pendingScrollRestore_ = true;
+        pendingScrollX_ = offsetX;
+        pendingScrollY_ = offsetY;
+        return;
+    }
     horizontalScrollBar()->setValue(roundedScrollBarValue(horizontalScrollBar(), offsetX));
     verticalScrollBar()->setValue(roundedScrollBarValue(verticalScrollBar(), offsetY));
 }
@@ -229,6 +336,17 @@ void DocumentCanvas::updateScrollBars() {
 }
 
 void DocumentCanvas::applyLayoutChange(bool preserveAnchor) {
+    if (document_ && pageSizes_) {
+        scheduleLayoutBuild();
+        viewport()->update();
+        notifyViewStateChanged();
+        return;
+    }
+    if (document_ && !layoutReady_) {
+        viewport()->update();
+        notifyViewStateChanged();
+        return;
+    }
     const rendering::ScrollAnchor anchor =
         layout_.anchorAt(static_cast<double>(verticalScrollBar()->value()));
 
@@ -278,7 +396,7 @@ rendering::RenderCacheKey DocumentCanvas::makeKey(core::PageIndex pageIndex) con
 }
 
 void DocumentCanvas::requestVisiblePages() {
-    if (!document_ || !scheduler_ || pageCount_ <= 0) {
+    if (!document_ || !scheduler_ || pageCount_ <= 0 || !layoutReady_) {
         return;
     }
 
@@ -367,6 +485,13 @@ void DocumentCanvas::paintEvent(QPaintEvent* /*event*/) {
     if (!document_) {
         painter.setPen(QColor("#A0A09C"));
         painter.drawText(viewport()->rect(), Qt::AlignCenter, QStringLiteral("No document loaded"));
+        return;
+    }
+
+    if (!layoutReady_) {
+        painter.setPen(QColor("#A0A09C"));
+        painter.drawText(viewport()->rect(), Qt::AlignCenter,
+            QStringLiteral("Preparing page layout…"));
         return;
     }
 
@@ -469,10 +594,15 @@ void DocumentCanvas::drawSearchHighlights(
 }
 
 void DocumentCanvas::resizeEvent(QResizeEvent* event) {
+    QAbstractScrollArea::resizeEvent(event);
+    if (document_ && pageSizes_) {
+        scheduleLayoutBuild();
+        return;
+    }
+    if (document_ && !layoutReady_) return;
+
     const rendering::ScrollAnchor anchor =
         layout_.anchorAt(static_cast<double>(verticalScrollBar()->value()));
-
-    QAbstractScrollArea::resizeEvent(event);
     layout_.setViewportSize(
         {static_cast<double>(viewport()->width()), static_cast<double>(viewport()->height())});
     updateScrollBars();

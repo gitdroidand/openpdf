@@ -54,22 +54,12 @@ PageListModel::~PageListModel() {
 
 void PageListModel::setDocument(
     const std::string& documentId,
-    std::shared_ptr<engine::IPdfDocument> document,
-    std::vector<core::SizeF> pageSizes) {
+    std::shared_ptr<engine::IPdfDocument> document) {
     beginResetModel();
     cancelPending();
     documentId_ = documentId;
     document_ = std::move(document);
     pageCount_ = document_ ? std::max(0, document_->pageCount()) : 0;
-    pageSizes_ = std::move(pageSizes);
-    if (document_ && pageCount_ > 0 && static_cast<int>(pageSizes_.size()) != pageCount_) {
-        auto sizes = document_->pageSizes();
-        if (sizes.has_value() && static_cast<int>(sizes->size()) == pageCount_) {
-            pageSizes_ = std::move(*sizes);
-        } else {
-            pageSizes_.assign(static_cast<std::size_t>(pageCount_), core::SizeF{612.0, 792.0});
-        }
-    }
     endResetModel();
 }
 
@@ -79,7 +69,6 @@ void PageListModel::clear() {
     document_.reset();
     documentId_.clear();
     pageCount_ = 0;
-    pageSizes_.clear();
     endResetModel();
 }
 
@@ -126,11 +115,9 @@ void PageListModel::requestThumbnail(int pageIndex) {
         return;
     }
 
-    core::SizeF pageSize{612.0, 792.0};
-    if (pageIndex < static_cast<int>(pageSizes_.size())) {
-        pageSize = pageSizes_[static_cast<std::size_t>(pageIndex)];
-    }
-    const double baselineWidth = std::max(1.0, pageSize.width * (96.0 / 72.0));
+    // Thumbnail scale is deliberately independent of page geometry. PDFium
+    // preserves the page aspect ratio, while QListView constrains presentation.
+    constexpr double baselineWidth = 612.0 * (96.0 / 72.0);
 
     rendering::RenderRequest request;
     request.key = key;

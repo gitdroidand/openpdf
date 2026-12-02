@@ -34,8 +34,7 @@ public:
 
     void setDocument(
         const std::string& documentId,
-        std::shared_ptr<engine::IPdfDocument> document,
-        std::vector<core::SizeF> pageSizes = {});
+        std::shared_ptr<engine::IPdfDocument> document);
     void clear();
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
@@ -54,7 +53,6 @@ private:
     std::shared_ptr<engine::IPdfDocument> document_;
     std::string documentId_;
     int pageCount_{0};
-    std::vector<core::SizeF> pageSizes_;
 
     std::unordered_set<rendering::RenderCacheKey, rendering::RenderCacheKeyHash> pending_;
     AsyncLifetimePtr lifetime_;
