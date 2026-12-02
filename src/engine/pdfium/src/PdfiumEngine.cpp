@@ -12,6 +12,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <new>
 #include <string>
 #include <vector>
 
@@ -151,8 +152,9 @@ struct SearchHandle {
     FPDF_SCHHANDLE handle{nullptr};
 };
 
-constexpr int kMaxBitmapDimension = 20000;
-constexpr int64_t kMaxBitmapPixels = 268435456; // ~1 GiB at BGRA
+// Bound a single render allocation to 64 MiB of BGRA pixel storage.
+constexpr int kMaxBitmapDimension = 12000;
+constexpr std::size_t kMaxBitmapBytes = 64u * 1024u * 1024u;
 
 struct PdfiumDocState {
     FPDF_DOCUMENT doc{nullptr};
@@ -222,24 +224,35 @@ public:
             return std::unexpected(core::Error::make(
                 core::ErrorCode::InvalidArgument, "Invalid page dimensions"));
         }
-        if (rawW > kMaxBitmapDimension || rawH > kMaxBitmapDimension ||
-            rawW * rawH > static_cast<double>(kMaxBitmapPixels)) {
+        if (rawW > kMaxBitmapDimension || rawH > kMaxBitmapDimension) {
             return std::unexpected(core::Error::make(
                 core::ErrorCode::OutOfMemory,
-                "Requested page bitmap exceeds the configured rendering limits"));
+                "Requested page bitmap exceeds the configured dimension limit"));
         }
 
         const int pxW = std::max(1, static_cast<int>(std::llround(rawW)));
         const int pxH = std::max(1, static_cast<int>(std::llround(rawH)));
         const std::size_t stride = static_cast<std::size_t>(pxW) * 4u;
-        const std::size_t byteCount = stride * static_cast<std::size_t>(pxH);
+        const std::size_t height = static_cast<std::size_t>(pxH);
+        if (height > std::numeric_limits<std::size_t>::max() / stride ||
+            stride * height > kMaxBitmapBytes) {
+            return std::unexpected(core::Error::make(
+                core::ErrorCode::OutOfMemory,
+                "Requested page bitmap exceeds the 64 MiB per-render memory limit"));
+        }
+        const std::size_t byteCount = stride * height;
 
         RenderedBitmap bitmap;
         bitmap.width = pxW;
         bitmap.height = pxH;
         bitmap.strideBytes = static_cast<int>(stride);
         bitmap.format = PixelFormat::BGRA8888;
-        bitmap.pixels.resize(byteCount);
+        try {
+            bitmap.pixels.resize(byteCount);
+        } catch (const std::bad_alloc&) {
+            return std::unexpected(core::Error::make(
+                core::ErrorCode::OutOfMemory, "Unable to allocate the requested page bitmap"));
+        }
 
         BitmapHandle fpdfBitmap(FPDFBitmap_CreateEx(
             pxW, pxH, FPDFBitmap_BGRA, bitmap.pixels.data(), static_cast<int>(stride)));

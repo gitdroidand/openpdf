@@ -1,6 +1,7 @@
 #include "reader/SearchController.hpp"
 #include <QMetaObject>
 #include <QtConcurrent/QtConcurrentRun>
+#include <algorithm>
 #include <utility>
 
 namespace openpdf::ui {
@@ -10,24 +11,22 @@ SearchController::SearchController(QObject* parent)
 
 SearchController::~SearchController() {
     cancelInternal(false);
-    waitForActiveTask();
+    waitForActiveTasks();
 }
 
 void SearchController::setDocument(std::shared_ptr<engine::IPdfDocument> document) {
     cancelInternal(false);
-    waitForActiveTask();
     document_ = std::move(document);
 }
 
 void SearchController::clearDocument() {
     cancelInternal(false);
-    waitForActiveTask();
     document_.reset();
 }
 
 void SearchController::start(const QString& query, bool caseSensitive, bool wholeWord) {
     cancelInternal(false);
-    waitForActiveTask();
+    pruneFinishedTasks();
 
     if (!document_ || query.isEmpty()) {
         emit finished(0, false);
@@ -45,7 +44,7 @@ void SearchController::start(const QString& query, bool caseSensitive, bool whol
     options.caseSensitive = caseSensitive;
     options.wholeWord = wholeWord;
 
-    activeTask_ = QtConcurrent::run(
+    auto task = QtConcurrent::run(
         [this, document = std::move(document), options = std::move(options), generation, cancelFlag]() {
             auto isCurrent = [&]() {
                 return !cancelFlag->load(std::memory_order_relaxed) &&
@@ -53,6 +52,7 @@ void SearchController::start(const QString& query, bool caseSensitive, bool whol
             };
 
             int total = 0;
+            bool failedSearch = false;
             const int pageCount = document->pageCount();
             for (int page = 0; page < pageCount; ++page) {
                 if (!isCurrent()) break;
@@ -66,6 +66,7 @@ void SearchController::start(const QString& query, bool caseSensitive, bool whol
                             searching_.store(false, std::memory_order_relaxed);
                             emit failed(message);
                         }, Qt::QueuedConnection);
+                        failedSearch = true;
                     }
                     break;
                 }
@@ -79,6 +80,7 @@ void SearchController::start(const QString& query, bool caseSensitive, bool whol
                 }, Qt::QueuedConnection);
             }
 
+            if (failedSearch) return;
             const bool cancelled = !isCurrent();
             QMetaObject::invokeMethod(this, [this, generation, total, cancelled]() {
                 if (generation_.load(std::memory_order_relaxed) != generation) return;
@@ -86,6 +88,7 @@ void SearchController::start(const QString& query, bool caseSensitive, bool whol
                 emit finished(total, cancelled);
             }, Qt::QueuedConnection);
         });
+    tasks_.push_back(std::move(task));
 }
 
 void SearchController::cancel() {
@@ -103,11 +106,19 @@ void SearchController::cancelInternal(bool emitFinished) {
     }
 }
 
-void SearchController::waitForActiveTask() {
-    if (activeTask_.isRunning()) {
-        activeTask_.waitForFinished();
+void SearchController::pruneFinishedTasks() {
+    tasks_.erase(
+        std::remove_if(tasks_.begin(), tasks_.end(), [](const QFuture<void>& task) {
+            return task.isFinished();
+        }),
+        tasks_.end());
+}
+
+void SearchController::waitForActiveTasks() {
+    for (auto& task : tasks_) {
+        if (!task.isFinished()) task.waitForFinished();
     }
-    activeTask_ = {};
+    tasks_.clear();
 }
 
 } // namespace openpdf::ui

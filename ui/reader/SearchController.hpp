@@ -16,9 +16,8 @@ namespace openpdf::ui {
 /// Results are delivered page by page so the UI can populate incrementally.
 /// Every search owns a cancellation flag and a generation number; stale
 /// results and completion signals are suppressed after a new search or a
-/// document change. The controller waits for the active task in its
-/// destructor, so worker code can safely reference `this` for queued
-/// callbacks while the object is alive.
+/// document change. Superseded tasks are cancelled without blocking the GUI
+/// thread; outstanding tasks are drained during destruction.
 class SearchController : public QObject {
     Q_OBJECT
 public:
@@ -40,10 +39,11 @@ signals:
 
 private:
     void cancelInternal(bool emitFinished);
-    void waitForActiveTask();
+    void pruneFinishedTasks();
+    void waitForActiveTasks();
 
     std::shared_ptr<engine::IPdfDocument> document_;
-    QFuture<void> activeTask_;
+    std::vector<QFuture<void>> tasks_;
     std::shared_ptr<std::atomic_bool> cancelFlag_;
     std::atomic<uint64_t> generation_{0};
     std::atomic_bool searching_{false};

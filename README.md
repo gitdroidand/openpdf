@@ -21,9 +21,16 @@ Qt UI -> Application -> Engine Abstraction -> PDFium Adapter -> PDFium DLL
 
 Detailed module and runtime descriptions are available in:
 
-- `docs/architecture/overview.md`
-- `docs/architecture/pdf-engine.md`
-- `docs/licensing/dependencies.md`
+- [Architecture documentation index](docs/architecture/README.md)
+- [System overview](docs/architecture/overview.md)
+- [Module boundaries](docs/architecture/module-boundaries.md)
+- [PDF engine integration](docs/architecture/pdf-engine.md)
+- [Rendering pipeline](docs/architecture/rendering.md)
+- [Library and persistence](docs/architecture/persistence-and-library.md)
+- [Platform integration](docs/architecture/platform-integration.md)
+- [Testing strategy](docs/architecture/testing.md)
+- [Reader subsystem](docs/architecture/reader.md)
+- [Dependency licensing](docs/licensing/dependencies.md)
 
 ## Build
 

@@ -33,7 +33,10 @@ public:
         QWidget* parent = nullptr);
     ~DocumentCanvas() override;
 
-    void setDocument(const std::string& documentId, std::shared_ptr<engine::IPdfDocument> document);
+    void setDocument(
+        const std::string& documentId,
+        std::shared_ptr<engine::IPdfDocument> document,
+        std::vector<core::SizeF> pageSizes = {});
     void clearDocument();
 
     void setViewMode(core::ViewMode mode);

@@ -56,7 +56,8 @@ DocumentCanvas::~DocumentCanvas() {
 
 void DocumentCanvas::setDocument(
     const std::string& documentId,
-    std::shared_ptr<engine::IPdfDocument> document) {
+    std::shared_ptr<engine::IPdfDocument> document,
+    std::vector<core::SizeF> sizes) {
     if (!documentId_.empty() && scheduler_) {
         scheduler_->cancelDocument(documentId_);
     }
@@ -67,8 +68,7 @@ void DocumentCanvas::setDocument(
     pageCount_ = document_ ? std::max(0, document_->pageCount()) : 0;
     config_.dpi = logicalDpiX() > 0 ? logicalDpiX() : 96.0;
 
-    std::vector<core::SizeF> sizes;
-    if (document_ && pageCount_ > 0) {
+    if (document_ && pageCount_ > 0 && static_cast<int>(sizes.size()) != pageCount_) {
         auto pageSizes = document_->pageSizes();
         if (pageSizes.has_value() && static_cast<int>(pageSizes->size()) == pageCount_) {
             sizes = std::move(*pageSizes);

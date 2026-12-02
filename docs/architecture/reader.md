@@ -95,16 +95,21 @@ Thread-safe LRU keyed by `RenderCacheKey`.
 `QListWidgetItem`s. `DecorationRole` returns a cached thumbnail when present;
 otherwise it enqueues one shared-cache thumbnail render and returns no icon.
 When the render completes the row emits `dataChanged`. A model reset cancels
-its pending thumbnail keys.
+its pending thumbnail keys. On document open, ReaderView obtains page geometry
+once and supplies the same validated size vector to both the canvas and this
+model, avoiding duplicate full-document PDFium page-size queries.
 
 ### SearchController
 
-Runs one background `QtConcurrent` task per search. The task walks pages and
-calls `IPdfDocument::searchPage()` with a cancellation flag, emitting each
-page's matches as a batch. Generation numbers suppress results and completion
-signals from superseded searches. `cancel()` raises the flag and invalidates the
-generation immediately; the controller waits for the active task before
-replacing the document or being destroyed, so document lifetime is safe.
+Runs background `QtConcurrent` tasks that walk pages and call
+`IPdfDocument::searchPage()` with a cancellation flag, emitting each page's
+matches as a batch. Starting a new search or replacing the document raises the
+previous task's cancellation flag and invalidates its generation without
+waiting on the GUI thread. Each task retains its own shared document owner.
+Finished task handles are pruned; all outstanding tasks are drained only during
+destruction. Generation checks suppress stale result and completion signals.
+A search error emits `failed` and does not subsequently emit a completion that
+could overwrite the error state.
 
 ### ReaderSession
 
@@ -196,6 +201,9 @@ round-tripping and migration from a pre-`background` database schema.
 - Continuous layout recalculates all page rectangles when zoom, viewport,
   rotation, or page sizes change; the binary-search index keeps per-frame
   queries cheap, but a full relayout remains `O(n)`.
+- A single page render is capped at 64 MiB of BGRA pixel storage and 12,000 px
+  per dimension. Oversized requests fail with an out-of-memory result; callers
+  should request a lower scale rather than retrying unchanged.
 - Thumbnail rendering shares the scheduler pool, so a large thumbnail demand
   competes with visible-page rendering (though visible pages have higher
   priority).

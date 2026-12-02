@@ -32,7 +32,10 @@ public:
         QObject* parent = nullptr);
     ~PageListModel() override;
 
-    void setDocument(const std::string& documentId, std::shared_ptr<engine::IPdfDocument> document);
+    void setDocument(
+        const std::string& documentId,
+        std::shared_ptr<engine::IPdfDocument> document,
+        std::vector<core::SizeF> pageSizes = {});
     void clear();
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;

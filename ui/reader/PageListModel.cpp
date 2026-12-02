@@ -54,20 +54,19 @@ PageListModel::~PageListModel() {
 
 void PageListModel::setDocument(
     const std::string& documentId,
-    std::shared_ptr<engine::IPdfDocument> document) {
+    std::shared_ptr<engine::IPdfDocument> document,
+    std::vector<core::SizeF> pageSizes) {
     beginResetModel();
     cancelPending();
     documentId_ = documentId;
     document_ = std::move(document);
     pageCount_ = document_ ? std::max(0, document_->pageCount()) : 0;
-    pageSizes_.clear();
-
-    if (document_ && pageCount_ > 0) {
+    pageSizes_ = std::move(pageSizes);
+    if (document_ && pageCount_ > 0 && static_cast<int>(pageSizes_.size()) != pageCount_) {
         auto sizes = document_->pageSizes();
-        if (sizes.has_value()) {
+        if (sizes.has_value() && static_cast<int>(sizes->size()) == pageCount_) {
             pageSizes_ = std::move(*sizes);
-        }
-        if (static_cast<int>(pageSizes_.size()) != pageCount_) {
+        } else {
             pageSizes_.assign(static_cast<std::size_t>(pageCount_), core::SizeF{612.0, 792.0});
         }
     }
