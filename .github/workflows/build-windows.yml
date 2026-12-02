@@ -54,9 +54,9 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $qtVersion = $env:WINDOWS_QT_VERSION
-          $qtRoot = "C:\\Qt\\$qtVersion\\mingw_64"
+          $qtRoot = "C:\Qt\$qtVersion\mingw_64"
 
-          if (Test-Path "$qtRoot\\bin\\Qt6Core.dll") {
+          if (Test-Path "$qtRoot\bin\Qt6Core.dll") {
               Write-Host "Qt $qtVersion already exists in cache."
               exit 0
           }
@@ -64,9 +64,9 @@ jobs:
           $installed = $false
           for ($attempt = 1; $attempt -le 5; $attempt++) {
               Write-Host "Installing Qt $qtVersion (attempt $attempt/5)..."
-              python -m aqt install-qt windows desktop $qtVersion win64_mingw -m qtimageformats -O C:\\Qt
+              python -m aqt install-qt windows desktop $qtVersion win64_mingw -m qtimageformats -O C:\Qt
 
-              if ($LASTEXITCODE -eq 0 -and (Test-Path "$qtRoot\\bin\\Qt6Core.dll")) {
+              if ($LASTEXITCODE -eq 0 -and (Test-Path "$qtRoot\bin\Qt6Core.dll")) {
                   $installed = $true
                   break
               }
@@ -257,8 +257,8 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
 
-          $pdfium = $env:PDFIUM_DIR -replace '\\','/'
-          $qt = $env:QT_ROOT_DIR -replace '\\','/'
+          $pdfium = $env:PDFIUM_DIR -replace '\','/'
+          $qt = $env:QT_ROOT_DIR -replace '\','/'
 
           cmake --preset windows-mingw64-debug `
               "-DPDFium_ROOT=$pdfium" `
