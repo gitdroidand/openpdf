@@ -290,6 +290,14 @@ jobs:
               throw "Tests failed with exit code $LASTEXITCODE."
           }
 
+      - name: Verify Windows runtime bundle
+        run: |
+          $exe = "build/windows-mingw64-debug/app/OpenPDFSuite.exe"
+          $pdfium = "build/windows-mingw64-debug/app/pdfium.dll"
+
+          if (!(Test-Path $exe)) { throw "OpenPDFSuite.exe was not produced." }
+          if (!(Test-Path $pdfium)) { throw "pdfium.dll was not deployed beside OpenPDFSuite.exe." }
+
       - name: Upload Windows build
         if: success()
         uses: actions/upload-artifact@v4
