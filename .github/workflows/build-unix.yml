@@ -68,6 +68,16 @@ jobs:
       - name: Test
         run: ctest --preset linux-debug --output-on-failure --no-tests=error
 
+      - name: Verify Linux runtime bundle
+        run: |
+          test -f build/linux-debug/app/OpenPDFSuite
+          test -f build/linux-debug/app/libpdfium.so
+          readelf -d build/linux-debug/app/OpenPDFSuite | grep -E 'RPATH|RUNPATH' | grep -F '$ORIGIN'
+          if ldd build/linux-debug/app/OpenPDFSuite | grep -q 'not found'; then
+            ldd build/linux-debug/app/OpenPDFSuite
+            exit 1
+          fi
+
       - name: Upload Linux build
         uses: actions/upload-artifact@v4
         with:
@@ -116,6 +126,11 @@ jobs:
 
       - name: Test
         run: ctest --preset macos-debug --output-on-failure --no-tests=error
+
+      - name: Verify macOS runtime bundle
+        run: |
+          test -f build/macos-debug/app/OpenPDFSuite
+          test -f build/macos-debug/app/libpdfium.dylib
 
       - name: Upload macOS build
         uses: actions/upload-artifact@v4
