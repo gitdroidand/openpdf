@@ -116,3 +116,10 @@ jobs:
 
       - name: Test
         run: ctest --preset macos-debug --output-on-failure --no-tests=error
+
+      - name: Upload macOS build
+        uses: actions/upload-artifact@v4
+        with:
+          name: openpdf-macos-debug
+          path: build/macos-debug/
+          if-no-files-found: error
