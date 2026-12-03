@@ -3,12 +3,17 @@
 #include "openpdf/platform/SingleInstance.hpp"
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QCoreApplication>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QUuid>
 #include <QtTest/QtTest>
 #include <memory>
 #include <thread>
+#if defined(Q_OS_WIN)
+#  include <windows.h>
+#endif
 
 using namespace openpdf;
 
@@ -79,6 +84,120 @@ private slots:
         QCOMPARE(spy.at(0).at(0).toStringList(), paths);
     }
 
+
+    void testPlatformBackendIntegration() {
+        auto services = platform::PlatformServices::createDefault();
+        QVERIFY(services.fileAssociation);
+        QVERIFY(services.recycleBin);
+
+#if defined(Q_OS_WIN)
+        QVERIFY(services.fileAssociation->isSupported());
+        QVERIFY(services.recycleBin->isSupported());
+
+        const auto executable = std::filesystem::path(
+            QCoreApplication::applicationFilePath().toStdWString());
+        const auto registration = services.fileAssociation->registerForCurrentUser(executable);
+        QVERIFY2(registration.has_value(), "Windows PDF Open With registration failed.");
+        QVERIFY(services.fileAssociation->isRegisteredForCurrentUser());
+
+        // Do not leave test registrations in the runner's user registry.
+        RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\Vellum.pdf");
+        RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\.pdf\\OpenWithProgids");
+        RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\Applications\\Vellum.exe");
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString filePath = dir.filePath(QStringLiteral("recycle-test.txt"));
+        QFile file(filePath);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("temporary");
+        file.close();
+        const auto trashed = services.recycleBin->moveToRecycleBin(
+            std::filesystem::path(filePath.toStdWString()));
+        QVERIFY2(trashed.has_value(), "Windows Recycle Bin operation failed.");
+        QVERIFY(!QFileInfo::exists(filePath));
+
+#elif defined(Q_OS_LINUX)
+        QVERIFY(services.fileAssociation->isSupported());
+
+        QTemporaryDir dataHome;
+        QTemporaryDir configHome;
+        QVERIFY(dataHome.isValid());
+        QVERIFY(configHome.isValid());
+        const QByteArray oldDataHome = qgetenv("XDG_DATA_HOME");
+        const QByteArray oldConfigHome = qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_DATA_HOME", dataHome.path().toUtf8());
+        qputenv("XDG_CONFIG_HOME", configHome.path().toUtf8());
+
+        const QString mimeApps = configHome.filePath(QStringLiteral("mimeapps.list"));
+        QFile mimeFile(mimeApps);
+        QVERIFY(mimeFile.open(QIODevice::WriteOnly | QIODevice::Text));
+        mimeFile.write("[Default Applications]\\n"
+                       "application/pdf=existing-default.desktop;\\n"
+                       "[Added Associations]\\n"
+                       "application/pdf=existing-association.desktop;\\n");
+        mimeFile.close();
+
+        const auto executable = std::filesystem::path(
+            QCoreApplication::applicationFilePath().toStdString());
+        const auto registration = services.fileAssociation->registerForCurrentUser(executable);
+        QVERIFY2(registration.has_value(), "Linux XDG PDF registration failed.");
+        QVERIFY(services.fileAssociation->isRegisteredForCurrentUser());
+
+        QFile verifyMime(mimeApps);
+        QVERIFY(verifyMime.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QByteArray mimeContents = verifyMime.readAll();
+        QVERIFY(mimeContents.contains("application/pdf=existing-default.desktop;"));
+        QVERIFY(mimeContents.contains("vellum.desktop;existing-association.desktop;"));
+        const QString desktopPath = dataHome.path() +
+            QStringLiteral("/applications/vellum.desktop");
+        QFile desktopFile(desktopPath);
+        QVERIFY(desktopFile.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QByteArray desktopContents = desktopFile.readAll();
+        QVERIFY(desktopContents.contains("MimeType=application/pdf;"));
+        QVERIFY(desktopContents.contains("Exec="));
+
+        if (oldDataHome.isNull()) qunsetenv("XDG_DATA_HOME");
+        else qputenv("XDG_DATA_HOME", oldDataHome);
+        if (oldConfigHome.isNull()) qunsetenv("XDG_CONFIG_HOME");
+        else qputenv("XDG_CONFIG_HOME", oldConfigHome);
+
+        if (services.recycleBin->isSupported()) {
+            QTemporaryDir dir;
+            QVERIFY(dir.isValid());
+            const QString filePath = dir.filePath(QStringLiteral("trash-test.txt"));
+            QFile file(filePath);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("temporary");
+            file.close();
+            const auto trashed = services.recycleBin->moveToRecycleBin(
+                std::filesystem::path(filePath.toStdString()));
+            QVERIFY2(trashed.has_value(), "Linux gio trash operation failed.");
+            QVERIFY(!QFileInfo::exists(filePath));
+        }
+
+#elif defined(Q_OS_MACOS)
+        QVERIFY(services.fileAssociation->isSupported());
+        QVERIFY(services.recycleBin->isSupported());
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString filePath = dir.filePath(QStringLiteral("trash-test.txt"));
+        QFile file(filePath);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("temporary");
+        file.close();
+        const auto trashed = services.recycleBin->moveToRecycleBin(
+            std::filesystem::path(filePath.toStdString()));
+        QVERIFY2(trashed.has_value(), "macOS Finder Trash operation failed.");
+        QVERIFY(!QFileInfo::exists(filePath));
+
+        const auto invalidBundle = services.fileAssociation->registerForCurrentUser(
+            std::filesystem::path(QCoreApplication::applicationFilePath().toStdString()));
+        QVERIFY(!invalidBundle.has_value());
+#endif
+    }
+
     void testPlatformServicesExposeInterfaces() {
         const auto services = platform::PlatformServices::createDefault();
         QVERIFY(services.fileAssociation != nullptr);
@@ -89,6 +208,9 @@ private slots:
         QVERIFY(services.recycleBin->isSupported());
 #elif defined(Q_OS_LINUX)
         QVERIFY(services.fileAssociation->isSupported());
+#elif defined(Q_OS_MACOS)
+        QVERIFY(services.fileAssociation->isSupported());
+        QVERIFY(services.recycleBin->isSupported());
 #endif
     }
 };
