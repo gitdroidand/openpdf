@@ -5,18 +5,26 @@
 #include <QFileSystemWatcher>
 #include <QSet>
 #include <QTimer>
-#include <algorithm>
 
 namespace openpdf::platform {
 
 namespace {
 constexpr int kMaxWatchedDirectories = 4000;
+
+QString toQStringPath(const std::filesystem::path& path) {
+#ifdef Q_OS_WIN
+    return QString::fromStdWString(path.native());
+#else
+    const auto value = path.u8string();
+    return QString::fromUtf8(reinterpret_cast<const char*>(value.data()),
+                             static_cast<qsizetype>(value.size()));
+#endif
+}
 }
 
 class QtFileSystemWatcher final : public FileSystemWatcher {
 public:
-    explicit QtFileSystemWatcher(QObject* parent)
-        : FileSystemWatcher(parent) {
+    explicit QtFileSystemWatcher(QObject* parent) : FileSystemWatcher(parent) {
         watcher_ = new QFileSystemWatcher(this);
         debounce_.setSingleShot(true);
         debounce_.setInterval(700);
@@ -26,14 +34,11 @@ public:
     }
 
     void setRoots(const std::vector<std::filesystem::path>& roots) override {
+        const bool restart = running_;
         stop();
         roots_.clear();
-        for (const auto& root : roots) {
-            roots_.append(QString::fromStdString(root.string()));
-        }
-        if (running_) {
-            start();
-        }
+        for (const auto& root : roots) roots_.append(toQStringPath(root));
+        if (restart) start();
     }
 
     void start() override {
@@ -54,9 +59,7 @@ public:
         debounce_.stop();
         pending_.clear();
         const QStringList watched = watcher_->directories();
-        if (!watched.isEmpty()) {
-            watcher_->removePaths(watched);
-        }
+        if (!watched.isEmpty()) watcher_->removePaths(watched);
         watchedDirectories_.clear();
     }
 
@@ -66,9 +69,7 @@ private:
         QDirIterator it(root, QDir::Dirs | QDir::NoDotAndDotDot, QDirIterator::Subdirectories);
         while (it.hasNext()) {
             if (watchedDirectories_.size() >= kMaxWatchedDirectories) {
-                emit watchOverflow(
-                    QStringLiteral("Directory watch limit reached in %1; periodic reconciliation is required.")
-                        .arg(root));
+                emit watchOverflow(QStringLiteral("Directory watch limit reached in %1; reconciliation is required.").arg(root));
                 break;
             }
             addDirectory(it.next());
@@ -78,22 +79,18 @@ private:
     void addDirectory(const QString& path) {
         const QString clean = QDir::cleanPath(path);
         if (watchedDirectories_.contains(clean)) return;
-        if (watcher_->addPath(clean)) {
-            watchedDirectories_.insert(clean);
-        } else {
-            emit watchOverflow(QStringLiteral("Unable to watch directory: %1").arg(clean));
-        }
+        if (watcher_->addPath(clean)) watchedDirectories_.insert(clean);
+        else emit watchOverflow(QStringLiteral("Unable to watch directory: %1").arg(clean));
     }
 
     void onDirectoryChanged(const QString& path) {
         pending_.insert(path);
-        // A new directory may have appeared; extend the watched set.
         QDir dir(path);
-        const QFileInfoList entries = dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
+        const auto entries = dir.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot);
         for (const QFileInfo& entry : entries) {
             if (entry.isSymLink()) continue;
-            const QString child = entry.absoluteFilePath();
-            if (!watchedDirectories_.contains(QDir::cleanPath(child))) {
+            const QString child = QDir::cleanPath(entry.absoluteFilePath());
+            if (!watchedDirectories_.contains(child)) {
                 if (watchedDirectories_.size() >= kMaxWatchedDirectories) {
                     emit watchOverflow(QStringLiteral("Directory watch limit reached."));
                     break;
@@ -110,9 +107,7 @@ private:
     }
 
     void schedule() {
-        if (!debounce_.isActive()) {
-            debounce_.start();
-        }
+        if (!debounce_.isActive()) debounce_.start();
     }
 
     void flush() {
