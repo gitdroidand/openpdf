@@ -240,8 +240,8 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
 
-          $pdfium = $env:PDFIUM_DIR -replace '\','/'
-          $qt = $env:QT_ROOT_DIR -replace '\','/'
+          $pdfium = $env:PDFIUM_DIR.Replace('\', '/')
+          $qt = $env:QT_ROOT_DIR.Replace('\', '/')
 
           cmake --preset windows-mingw64-debug `
               "-DPDFium_ROOT=$pdfium" `
