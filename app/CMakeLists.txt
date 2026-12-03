@@ -40,13 +40,11 @@ if(APPLE)
     qt_generate_deploy_app_script(
         TARGET Vellum
         OUTPUT_SCRIPT vellum_deploy_script
-        NO_UNSUPPORTED_PLATFORM_ERROR
     )
 else()
     qt_generate_deploy_script(
         TARGET Vellum
         OUTPUT_SCRIPT vellum_deploy_script
-        NO_UNSUPPORTED_PLATFORM_ERROR
     )
 endif()
 install(SCRIPT ${vellum_deploy_script})
