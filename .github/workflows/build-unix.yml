@@ -156,18 +156,10 @@ jobs:
           app="build/package/macos/Vellum.app"
           test -x "$app/Contents/MacOS/Vellum"
           test -f "$app/Contents/Frameworks/libpdfium.dylib"
-          find "$app/Contents" \( -name 'QtCore.framework' -o -name 'QtWidgets.framework' \) | grep -q .
+          find "$app/Contents" \\( -name 'QtCore.framework' -o -name 'QtWidgets.framework' \\) | grep -q .
           plutil -lint "$app/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleDocumentTypes:0:LSItemContentTypes:0' "$app/Contents/Info.plist" | grep -Fx 'com.adobe.pdf'
-          VELLUM_TEST_APP_EXECUTABLE="$app/Contents/MacOS/Vellum" \
-            ctest --test-dir build/macos-debug -R '^test_platform
-
-      - name: Upload macOS distribution
-        uses: actions/upload-artifact@v4
-        with:
-          name: vellum-macos-arm64
-          path: build/package/macos/
-          if-no-files-found: error --output-on-failure
+          VELLUM_TEST_APP_EXECUTABLE="$app/Contents/MacOS/Vellum" ctest --test-dir build/macos-debug -R '^test_platform$' --output-on-failure --no-tests=error
 
       - name: Upload macOS distribution
         uses: actions/upload-artifact@v4
