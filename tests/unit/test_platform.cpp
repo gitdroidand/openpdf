@@ -87,7 +87,9 @@ private slots:
 
 
     void testPlatformBackendIntegration() {
+        qInfo() << "[platform-integration] createDefault: begin";
         auto services = platform::PlatformServices::createDefault();
+        qInfo() << "[platform-integration] createDefault: complete";
         QVERIFY(services.fileAssociation);
         QVERIFY(services.recycleBin);
 
@@ -184,6 +186,7 @@ private slots:
         }
 
 #elif defined(Q_OS_MACOS)
+        qInfo() << "[platform-integration] macOS capability checks";
         QVERIFY(services.fileAssociation->isSupported());
         QVERIFY(services.recycleBin->isSupported());
 
@@ -206,14 +209,19 @@ private slots:
             QVERIFY(!QFileInfo::exists(filePath));
         }
 
+        qInfo() << "[platform-integration] before Launch Services registration";
         const QString appExecutable = qEnvironmentVariable("VELLUM_TEST_APP_EXECUTABLE");
         if (!appExecutable.isEmpty()) {
+            qInfo() << "[platform-integration] executable:" << appExecutable;
             const auto registration = services.fileAssociation->registerForCurrentUser(
                 std::filesystem::path(appExecutable.toStdString()));
+            qInfo() << "[platform-integration] registration returned";
             QVERIFY2(registration.has_value(),
                      qPrintable(QStringLiteral("Launch Services registration failed: %1 (OSStatus)")
                                     .arg(QString::fromStdString(registration.error().context))));
+            qInfo() << "[platform-integration] before isRegisteredForCurrentUser";
             QVERIFY(services.fileAssociation->isRegisteredForCurrentUser());
+            qInfo() << "[platform-integration] isRegisteredForCurrentUser returned";
         } else {
             const auto invalidBundle = services.fileAssociation->registerForCurrentUser(
                 std::filesystem::path(QCoreApplication::applicationFilePath().toStdString()));
