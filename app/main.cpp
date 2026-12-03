@@ -32,10 +32,10 @@ QStringList toQStringList(const std::vector<std::filesystem::path>& paths) {
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
-    app.setApplicationName(QStringLiteral("OpenPDF Suite"));
-    app.setOrganizationName(QStringLiteral("OpenPDFSuite"));
+    app.setApplicationName(QStringLiteral("Vellum"));
+    app.setOrganizationName(QStringLiteral("Vellum"));
     app.setApplicationVersion(QStringLiteral("0.1.0"));
-    app.setApplicationDisplayName(QStringLiteral("OpenPDF Suite"));
+    app.setApplicationDisplayName(QStringLiteral("Vellum"));
 
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation);
     QDir().mkpath(dataDir);
