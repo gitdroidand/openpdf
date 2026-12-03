@@ -84,9 +84,11 @@ private slots:
         QVERIFY(services.fileAssociation != nullptr);
         QVERIFY(services.recycleBin != nullptr);
         QVERIFY(services.fileDialog != nullptr);
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN)
         QVERIFY(services.fileAssociation->isSupported());
         QVERIFY(services.recycleBin->isSupported());
+#elif defined(Q_OS_LINUX)
+        QVERIFY(services.fileAssociation->isSupported());
 #endif
     }
 };
