@@ -66,7 +66,24 @@ cmake --build --preset macos-debug
 ctest --preset macos-debug --output-on-failure
 ```
 
-GitHub Actions builds the project on Windows, Linux, and macOS for every push and pull request. Workflow definitions are in `.github/workflows/build.yml`.
+GitHub Actions builds Vellum on Windows, Linux, and macOS for every push and pull request. Workflow definitions are in `.github/workflows/build-windows.yml` and `.github/workflows/build-unix.yml`.
+
+### Self-contained runtime distribution
+
+CI installs the application into a dedicated distribution directory rather than uploading the raw CMake build tree:
+
+- Windows: `bin/Vellum.exe`, Qt DLLs, `pdfium.dll`, MinGW runtime DLLs, and Qt plugins.
+- Linux: `bin/Vellum`, Qt/PDFium shared libraries under `lib/`, and Qt plugins under `plugins/`.
+- macOS: `Vellum.app` with Qt and PDFium runtime dependencies bundled inside.
+
+For a local Linux distribution, after configuring and building:
+
+```bash
+cmake --install build/linux-debug --prefix dist/Vellum
+./dist/Vellum/bin/Vellum
+```
+
+The distribution is intended to run without requiring the same Qt 6.12 installation used to build it; ordinary operating-system platform dependencies may still be required.
 
 ## Test
 
