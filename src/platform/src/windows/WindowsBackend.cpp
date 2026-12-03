@@ -9,8 +9,8 @@ namespace openpdf::platform::detail {
 
 namespace {
 
-constexpr const wchar_t* kProgId = L"OpenPDFSuite.pdf";
-constexpr const wchar_t* kApplicationId = L"OpenPDFSuite.exe";
+constexpr const wchar_t* kProgId = L"Vellum.pdf";
+constexpr const wchar_t* kApplicationId = L"Vellum.exe";
 
 bool setRegistryString(
     const std::wstring& subKey,
@@ -98,8 +98,8 @@ public:
         ok = ok && setRegistryString(L".pdf\\OpenWithProgids", kProgId, L"");
 
         ok = ok && setRegistryString(std::wstring(appKey) + L"\\shell\\open\\command", nullptr, command);
-        ok = ok && setRegistryString(appKey, L"FriendlyAppName", L"OpenPDF Suite");
-        ok = ok && setRegistryString(appKey, L"ApplicationCompany", L"OpenPDF Suite");
+        ok = ok && setRegistryString(appKey, L"FriendlyAppName", L"Vellum");
+        ok = ok && setRegistryString(appKey, L"ApplicationCompany", L"Vellum");
         ok = ok && setRegistryString(appKey + L"\\DefaultIcon", nullptr, icon);
         ok = ok && setRegistryString(appKey + L"\\SupportedTypes", L".pdf", L"");
 
