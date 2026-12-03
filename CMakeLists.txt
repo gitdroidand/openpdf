@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.28)
 
-project(OpenPDFSuite
+project(Vellum
     VERSION 0.1.0
-    DESCRIPTION "OpenPDF Suite - Professional PDF Reader and Document Workspace"
+    DESCRIPTION "Vellum - Professional PDF Reader and Document Workspace"
     LANGUAGES CXX
 )
 
@@ -14,7 +14,7 @@ set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 set(CMAKE_AUTOUIC ON)
 
-option(OPENPDF_BUILD_TESTS "Build OpenPDF Suite test suite" ON)
+option(OPENPDF_BUILD_TESTS "Build Vellum test suite" ON)
 
 # Strict compiler warnings
 if(MSVC)
