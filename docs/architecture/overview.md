@@ -1,6 +1,6 @@
 # Architecture Overview
 
-OpenPDF Suite is a **modular monolith** implemented in C++23. Modules are linked into one application, but they follow stable dependency boundaries and do not expose implementation details of lower modules.
+Vellum is a **modular monolith** implemented in C++23. Modules are linked into one application, but they follow stable dependency boundaries and do not expose implementation details of lower modules.
 
 ## Dependency Direction
 
