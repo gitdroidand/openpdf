@@ -18,11 +18,15 @@ QString nativePath(const std::filesystem::path& path) {
 }
 
 QString applicationsDirectory() {
-    return QDir::homePath() + QStringLiteral("/.local/share/applications");
+    const QString dataHome = qEnvironmentVariable(
+        "XDG_DATA_HOME", QDir::homePath() + QStringLiteral("/.local/share"));
+    return QDir::cleanPath(dataHome + QStringLiteral("/applications"));
 }
 
 QString mimeAppsPath() {
-    return QDir::homePath() + QStringLiteral("/.config/mimeapps.list");
+    const QString configHome = qEnvironmentVariable(
+        "XDG_CONFIG_HOME", QDir::homePath() + QStringLiteral("/.config"));
+    return QDir::cleanPath(configHome + QStringLiteral("/mimeapps.list"));
 }
 
 QStringList addedPdfAssociations(const QStringList& lines) {
@@ -47,7 +51,7 @@ QStringList addedPdfAssociations(const QStringList& lines) {
 // XDG mimeapps.list uses semicolon-delimited lists. QSettings' INI string-list
 // encoding is not compatible, so update only this key and preserve other data.
 bool updateAddedPdfAssociation(const QString& desktopId) {
-    const QString configDirectory = QDir::homePath() + QStringLiteral("/.config");
+    const QString configDirectory = QFileInfo(mimeAppsPath()).absolutePath();
     if (!QDir().mkpath(configDirectory)) return false;
 
     QFile file(mimeAppsPath());
