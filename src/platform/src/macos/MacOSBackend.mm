@@ -1,3 +1,4 @@
+#import <AppKit/AppKit.h>
 #import <CoreServices/CoreServices.h>
 #import <Foundation/Foundation.h>
 
@@ -13,9 +14,9 @@ namespace {
 
 NSString* nsString(const std::filesystem::path& path) {
     const std::string utf8 = path.string();
-    return [NSString stringWithBytes:utf8.data()
-                                length:utf8.size()
-                              encoding:NSUTF8StringEncoding];
+    return [[NSString alloc] initWithBytes:utf8.data()
+                                    length:utf8.size()
+                                  encoding:NSUTF8StringEncoding];
 }
 
 std::string utf8String(NSString* value) {
@@ -49,30 +50,12 @@ public:
 
     bool isRegisteredForCurrentUser() const override {
         @autoreleasepool {
-            CFArrayRef applications = nullptr;
-            const OSStatus status = LSCopyApplicationURLsForBundleIdentifier(
-                CFSTR("org.openpdf.vellum"), &applications);
-            if (status != noErr || applications == nullptr) return false;
-
-            bool found = false;
-            const CFIndex count = CFArrayGetCount(applications);
-            for (CFIndex index = 0; index < count; ++index) {
-                const auto* url = static_cast<CFURLRef>(
-                    CFArrayGetValueAtIndex(applications, index));
-                if (url == nullptr) continue;
-                CFStringRef path = CFURLCopyFileSystemPath(url, kCFURLPOSIXPathStyle);
-                if (path != nullptr) {
-                    char buffer[PATH_MAX]{};
-                    if (CFStringGetCString(path, buffer, sizeof(buffer), kCFStringEncodingUTF8) &&
-                        std::string(buffer).ends_with(".app")) {
-                        found = true;
-                    }
-                    CFRelease(path);
-                }
-                if (found) break;
+            NSArray<NSURL*>* applications =
+                [[NSWorkspace sharedWorkspace] URLsForApplicationsWithBundleIdentifier:@"org.openpdf.vellum"];
+            for (NSURL* url in applications) {
+                if ([[url path] hasSuffix:@".app"]) return true;
             }
-            CFRelease(applications);
-            return found;
+            return false;
         }
     }
 
