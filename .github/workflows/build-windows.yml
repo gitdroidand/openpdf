@@ -290,18 +290,22 @@ jobs:
               throw "Tests failed with exit code $LASTEXITCODE."
           }
 
+      - name: Install self-contained Windows distribution
+        run: |
+          cmake --install build/windows-mingw64-debug --prefix build/package/windows
+          if ($LASTEXITCODE -ne 0) { throw "Windows deployment failed." }
+
       - name: Verify Windows runtime bundle
         run: |
-          $exe = "build/windows-mingw64-debug/app/OpenPDFSuite.exe"
-          $pdfium = "build/windows-mingw64-debug/app/pdfium.dll"
+          $root = "build/package/windows/bin"
+          foreach ($file in @("Vellum.exe", "pdfium.dll", "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "platforms/qwindows.dll")) {
+              if (!(Test-Path (Join-Path $root $file))) { throw "Missing runtime file: $file" }
+          }
 
-          if (!(Test-Path $exe)) { throw "OpenPDFSuite.exe was not produced." }
-          if (!(Test-Path $pdfium)) { throw "pdfium.dll was not deployed beside OpenPDFSuite.exe." }
-
-      - name: Upload Windows build
+      - name: Upload Windows distribution
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: openpdf-windows-debug
-          path: build/windows-mingw64-debug/
+          name: vellum-windows-x64
+          path: build/package/windows/
           if-no-files-found: error
