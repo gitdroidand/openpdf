@@ -86,6 +86,10 @@ jobs:
             LD_LIBRARY_PATH="$root/lib" ldd "$root/bin/Vellum"
             exit 1
           fi
+          if LD_LIBRARY_PATH="$root/lib" ldd "$root/plugins/platforms/libqxcb.so" | grep -q 'not found'; then
+            LD_LIBRARY_PATH="$root/lib" ldd "$root/plugins/platforms/libqxcb.so"
+            exit 1
+          fi
 
       - name: Upload Linux distribution
         uses: actions/upload-artifact@v4
