@@ -34,6 +34,14 @@ NSURL* applicationBundleURL(const std::filesystem::path& executablePath) {
 
     while (!candidate.empty()) {
         if (candidate.extension() == ".app") {
+            // Launch Services requires a file URL with an absolute filesystem path.
+            // CI may pass the executable path relative to the workspace.
+            candidate = std::filesystem::absolute(candidate, error);
+            if (error || !std::filesystem::is_directory(candidate, error) || error) {
+                return nil;
+            }
+
+            candidate = candidate.lexically_normal();
             NSString* path = nsString(candidate);
             return path == nil ? nil : [NSURL fileURLWithPath:path isDirectory:YES];
         }
