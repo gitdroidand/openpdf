@@ -298,7 +298,7 @@ jobs:
       - name: Verify Windows runtime bundle
         run: |
           $root = "build/package/windows/bin"
-          foreach ($file in @("Vellum.exe", "pdfium.dll", "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "platforms/qwindows.dll")) {
+          foreach ($file in @("Vellum.exe", "pdfium.dll", "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll", "qt.conf", "platforms/qwindows.dll")) {
               if (!(Test-Path (Join-Path $root $file))) { throw "Missing runtime file: $file" }
           }
 
