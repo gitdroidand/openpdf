@@ -3,7 +3,7 @@
 #include <QPainter>
 #include <QScrollBar>
 #include <QWheelEvent>
-#include <QtConcurrent/QtConcurrentRun>
+#include <QThreadPool>
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
@@ -106,7 +106,7 @@ void DocumentCanvas::loadPageGeometryAsync() {
     const auto generation = documentGeneration_;
     const int expectedCount = pageCount_;
 
-    QtConcurrent::run([this, document, lifetime, generation, expectedCount]() {
+    QThreadPool::globalInstance()->start([this, document, lifetime, generation, expectedCount]() {
         std::vector<core::SizeF> sizes;
         auto result = document->pageSizes();
         if (result.has_value() && static_cast<int>(result->size()) == expectedCount) {
@@ -141,7 +141,7 @@ void DocumentCanvas::buildLayoutAsync() {
         static_cast<double>(viewport()->height())};
     const auto currentPage = currentPage_;
 
-    QtConcurrent::run([this, sizes, lifetime, documentGeneration, layoutGeneration,
+    QThreadPool::globalInstance()->start([this, sizes, lifetime, documentGeneration, layoutGeneration,
                        config, viewportSize, currentPage]() {
         auto builtLayout = std::make_shared<rendering::PageLayoutEngine>();
         builtLayout->configure(config, viewportSize, *sizes);
