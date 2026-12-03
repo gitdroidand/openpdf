@@ -32,7 +32,7 @@ target_link_libraries(openpdf_platform
 )
 
 if(WIN32)
-    target_link_libraries(openpdf_platform PRIVATE shell32)
+    target_link_libraries(openpdf_platform PRIVATE shell32 advapi32)
 elseif(APPLE)
     find_library(CORE_SERVICES_FRAMEWORK CoreServices REQUIRED)
     find_library(FOUNDATION_FRAMEWORK Foundation REQUIRED)
