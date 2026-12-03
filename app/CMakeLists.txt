@@ -2,6 +2,9 @@ if(WIN32)
     add_executable(Vellum WIN32 main.cpp)
 elseif(APPLE)
     add_executable(Vellum MACOSX_BUNDLE main.cpp)
+    set_target_properties(Vellum PROPERTIES
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in"
+    )
 else()
     add_executable(Vellum main.cpp)
 endif()
