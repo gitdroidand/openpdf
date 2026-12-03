@@ -32,8 +32,10 @@ QStringList toQStringList(const std::vector<std::filesystem::path>& paths) {
 
 int main(int argc, char* argv[]) {
     QApplication app(argc, argv);
-    app.setApplicationName(QStringLiteral("Vellum"));
-    app.setOrganizationName(QStringLiteral("Vellum"));
+    // Preserve the previous settings/data namespace so upgrading to the
+    // Vellum product name does not orphan an existing PDF library database.
+    app.setApplicationName(QStringLiteral("OpenPDF Suite"));
+    app.setOrganizationName(QStringLiteral("OpenPDFSuite"));
     app.setApplicationVersion(QStringLiteral("0.1.0"));
     app.setApplicationDisplayName(QStringLiteral("Vellum"));
 
