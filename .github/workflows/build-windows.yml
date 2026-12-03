@@ -45,7 +45,7 @@ jobs:
           python -m pip install --upgrade pip
           # Qt 6.11+ changed the Windows repository layout. Use the upstream merged fix.
           python -m pip install --upgrade pefile
-          python -m pip install --upgrade "git+https://github.com/miurahr/aqtinstall.git@148bd302d09a990a9ad3e55a9df7359414e2ad6d"
+          python -m pip install --upgrade "git+https://github.com/miurahr/aqtinstall.git@8e4ea786f8a4f9dc578516738a137dec80a0362c"
           python -m aqt version
 
       # --------------------------------------------------------
