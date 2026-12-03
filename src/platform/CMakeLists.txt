@@ -14,7 +14,10 @@ add_library(openpdf_platform STATIC
 
 if(WIN32)
     target_sources(openpdf_platform PRIVATE src/windows/WindowsBackend.cpp)
-elseif(UNIX AND NOT APPLE)
+elseif(APPLE)
+    enable_language(OBJCXX)
+    target_sources(openpdf_platform PRIVATE src/macos/MacOSBackend.mm)
+elseif(UNIX)
     target_sources(openpdf_platform PRIVATE src/linux/LinuxBackend.cpp)
 else()
     target_sources(openpdf_platform PRIVATE src/stub/StubBackend.cpp)
