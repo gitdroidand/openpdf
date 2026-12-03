@@ -68,21 +68,30 @@ jobs:
       - name: Test
         run: ctest --preset linux-debug --output-on-failure --no-tests=error
 
+      - name: Install self-contained Linux distribution
+        run: cmake --install build/linux-debug --prefix "$GITHUB_WORKSPACE/build/package/linux"
+
       - name: Verify Linux runtime bundle
         run: |
-          test -f build/linux-debug/app/OpenPDFSuite
-          test -f build/linux-debug/app/libpdfium.so
-          readelf -d build/linux-debug/app/OpenPDFSuite | grep -E 'RPATH|RUNPATH' | grep -F '$ORIGIN'
-          if ldd build/linux-debug/app/OpenPDFSuite | grep -q 'not found'; then
-            ldd build/linux-debug/app/OpenPDFSuite
+          root="build/package/linux"
+          test -x "$root/bin/Vellum"
+          test -f "$root/lib/libpdfium.so"
+          test -f "$root/lib/libQt6Core.so.6"
+          test -f "$root/lib/libQt6Gui.so.6"
+          test -f "$root/lib/libQt6Widgets.so.6"
+          test -f "$root/plugins/platforms/libqxcb.so"
+          test -f "$root/bin/qt.conf"
+          readelf -d "$root/bin/Vellum" | grep -E 'RPATH|RUNPATH' | grep -F '$ORIGIN/../lib'
+          if LD_LIBRARY_PATH="$root/lib" ldd "$root/bin/Vellum" | grep -q 'not found'; then
+            LD_LIBRARY_PATH="$root/lib" ldd "$root/bin/Vellum"
             exit 1
           fi
 
-      - name: Upload Linux build
+      - name: Upload Linux distribution
         uses: actions/upload-artifact@v4
         with:
-          name: openpdf-linux-debug
-          path: build/linux-debug/
+          name: vellum-linux-x64
+          path: build/package/linux/
           if-no-files-found: error
 
   macos:
@@ -127,14 +136,19 @@ jobs:
       - name: Test
         run: ctest --preset macos-debug --output-on-failure --no-tests=error
 
+      - name: Install self-contained macOS distribution
+        run: cmake --install build/macos-debug --prefix "$GITHUB_WORKSPACE/build/package/macos"
+
       - name: Verify macOS runtime bundle
         run: |
-          test -f build/macos-debug/app/OpenPDFSuite
-          test -f build/macos-debug/app/libpdfium.dylib
+          app="build/package/macos/Vellum.app"
+          test -x "$app/Contents/MacOS/Vellum"
+          test -f "$app/Contents/Frameworks/libpdfium.dylib"
+          find "$app/Contents" \( -name 'QtCore.framework' -o -name 'QtWidgets.framework' \) | grep -q .
 
-      - name: Upload macOS build
+      - name: Upload macOS distribution
         uses: actions/upload-artifact@v4
         with:
-          name: openpdf-macos-debug
-          path: build/macos-debug/
+          name: vellum-macos-arm64
+          path: build/package/macos/
           if-no-files-found: error
