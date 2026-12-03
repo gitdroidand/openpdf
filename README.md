@@ -1,4 +1,4 @@
-# OpenPDF Suite
+# Vellum
 
 Professional PDF Reader and Document Workspace built with C++23, Qt 6 Widgets, CMake, and Ninja.
 
