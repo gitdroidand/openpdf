@@ -76,6 +76,8 @@ jobs:
           root="$GITHUB_WORKSPACE/build/package/linux"
           # Remove the build runner's absolute Qt SDK path after Qt deployment.
           patchelf --set-rpath '$ORIGIN/../lib:$ORIGIN' "$root/bin/Vellum"
+          find "$root/lib" -type f -name '*.so*' -exec patchelf --set-rpath '$ORIGIN' {} \;
+          find "$root/plugins" -type f -name '*.so' -exec patchelf --set-rpath '$ORIGIN/../../lib' {} \;
 
       - name: Verify Linux runtime bundle
         run: |
