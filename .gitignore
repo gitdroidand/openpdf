@@ -4,6 +4,9 @@ out/
 .cache/
 CMakeUserPresets.json
 
+# Local task instructions (keep local; do not commit)
+read_and_do.md
+
 # IDE / editor temporary files
 *.user
 *.suo
