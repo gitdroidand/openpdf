@@ -38,7 +38,7 @@ MainWindow::MainWindow(
     , renderScheduler_(std::move(renderScheduler))
     , themeManager_(themeManager)
     , platform_(std::move(platform)) {
-    setWindowTitle(QStringLiteral("OpenPDF Suite"));
+    setWindowTitle(QStringLiteral("Vellum"));
     resize(1280, 820);
     setAcceptDrops(true);
 
@@ -117,7 +117,7 @@ void MainWindow::setupMenus() {
     libraryMenu->addSeparator();
     auto* registerAction = libraryMenu->addAction(QStringLiteral("Register as PDF Application"));
     registerAction->setToolTip(
-        QStringLiteral("Adds OpenPDF Suite to the Windows \"Open With\" list without "
+        QStringLiteral("Adds Vellum to the Windows \"Open With\" list without "
                        "changing your default PDF application."));
     connect(registerAction, &QAction::triggered, this, &MainWindow::registerPdfHandler);
 
@@ -231,7 +231,7 @@ void MainWindow::registerPdfHandler() {
     QMessageBox::information(
         this,
         QStringLiteral("Register as PDF Application"),
-        QStringLiteral("OpenPDF Suite is now available in the Windows \"Open With\" menu.\n\n"
+        QStringLiteral("Vellum is now available in the Windows \"Open With\" menu.\n\n"
                        "Your default PDF application was not changed."));
 }
 
