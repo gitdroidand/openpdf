@@ -41,4 +41,5 @@ elseif(APPLE)
         ${FOUNDATION_FRAMEWORK}
     )
     set_target_properties(openpdf_platform PROPERTIES OBJCXX_STANDARD 23 OBJCXX_STANDARD_REQUIRED ON)
+    set_source_files_properties(src/macos/MacOSBackend.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 endif()
