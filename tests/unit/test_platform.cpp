@@ -9,6 +9,7 @@
 #include <QTemporaryDir>
 #include <QUuid>
 #include <QtTest/QtTest>
+#include <filesystem>
 #include <memory>
 #include <thread>
 #if defined(Q_OS_WIN)
@@ -198,9 +199,17 @@ private slots:
         QVERIFY2(trashed.has_value(), "macOS Finder Trash operation failed.");
         QVERIFY(!QFileInfo::exists(filePath));
 
-        const auto invalidBundle = services.fileAssociation->registerForCurrentUser(
-            std::filesystem::path(QCoreApplication::applicationFilePath().toStdString()));
-        QVERIFY(!invalidBundle.has_value());
+        const QString appExecutable = qEnvironmentVariable("VELLUM_TEST_APP_EXECUTABLE");
+        if (!appExecutable.isEmpty()) {
+            const auto registration = services.fileAssociation->registerForCurrentUser(
+                std::filesystem::path(appExecutable.toStdString()));
+            QVERIFY2(registration.has_value(), "Launch Services registration failed.");
+            QVERIFY(services.fileAssociation->isRegisteredForCurrentUser());
+        } else {
+            const auto invalidBundle = services.fileAssociation->registerForCurrentUser(
+                std::filesystem::path(QCoreApplication::applicationFilePath().toStdString()));
+            QVERIFY(!invalidBundle.has_value());
+        }
 #endif
     }
 
