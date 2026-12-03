@@ -100,38 +100,33 @@ jobs:
       # --------------------------------------------------------
 
       - name: Install MinGW toolchain
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-gcc
+
+      - name: Verify MinGW toolchain
         run: |
           $ErrorActionPreference = "Stop"
 
-          # Qt 6.12 is built with MinGW-w64 15.1.0. The Qt repository
-          # publishes this as tools_mingw / qt.tools.win64_mingw1510.
-          python -m aqt list-tool windows desktop tools_mingw
-          if ($LASTEXITCODE -ne 0) { throw "Unable to query available MinGW toolchains." }
+          $gxx = (Get-Command g++.exe -ErrorAction Stop).Source
+          $gcc = (Get-Command gcc.exe -ErrorAction Stop).Source
+          $dlltool = (Get-Command dlltool.exe -ErrorAction Stop).Source
+          $bin = Split-Path $gxx -Parent
 
-          python -m aqt install-tool -O C:\Qt windows desktop tools_mingw qt.tools.win64_mingw1510
-          if ($LASTEXITCODE -ne 0) { throw "MinGW-w64 15.1.0 installation failed." }
-
-          $gxx = Get-ChildItem -Path C:\Qt\Tools -Filter g++.exe -File -Recurse |
-              Select-Object -First 1
-
-          if ($null -eq $gxx) {
-              throw "g++.exe not found under C:\Qt\Tools after installing MinGW 15.1.0"
-          }
-
-          $bin = $gxx.Directory.FullName
-          foreach ($exe in @("gcc.exe", "dlltool.exe")) {
-              if (!(Test-Path (Join-Path $bin $exe))) {
-                  throw "$exe is missing from $bin"
+          foreach ($tool in @($gcc, $dlltool)) {
+              if (!(Test-Path $tool)) {
+                  throw "Required MinGW tool is missing: $tool"
               }
           }
 
-          Add-Content $env:GITHUB_PATH $bin
           Add-Content $env:GITHUB_ENV "MINGW_BIN=$bin"
-          Add-Content $env:GITHUB_ENV "MINGW_DLLTOOL=$bin\dlltool.exe"
-          Add-Content $env:GITHUB_ENV "CC=$bin\gcc.exe"
-          Add-Content $env:GITHUB_ENV "CXX=$bin\g++.exe"
+          Add-Content $env:GITHUB_ENV "MINGW_DLLTOOL=$dlltool"
+          Add-Content $env:GITHUB_ENV "CC=$gcc"
+          Add-Content $env:GITHUB_ENV "CXX=$gxx"
 
-          & "$bin\g++.exe" --version
+          & $gxx --version
 
       # --------------------------------------------------------
       # Ninja
