@@ -34,4 +34,8 @@ target_link_libraries(openpdf_platform
 
 if(WIN32)
     target_link_libraries(openpdf_platform PRIVATE shell32)
+elseif(APPLE)
+    find_library(CORE_SERVICES_FRAMEWORK CoreServices REQUIRED)
+    target_link_libraries(openpdf_platform PRIVATE ${CORE_SERVICES_FRAMEWORK})
+    set_target_properties(openpdf_platform PROPERTIES OBJCXX_STANDARD 23 OBJCXX_STANDARD_REQUIRED ON)
 endif()
