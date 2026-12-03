@@ -71,7 +71,7 @@ public:
             }
 
             const OSStatus status = LSRegisterURL(
-                (__bridge CFURLRef)bundleURL, true);
+                (__bridge CFURLRef)bundleURL, false);
             if (status != noErr) {
                 return std::unexpected(core::Error::make(
                     core::ErrorCode::FileAccessDenied,
