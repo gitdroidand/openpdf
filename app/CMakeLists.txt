@@ -25,7 +25,7 @@ openpdf_deploy_runtime(Vellum)
 # Let CMake's install-time dependency scanner resolve Qt shared libraries
 # from the selected SDK. The package RPATH is normalized after deployment.
 if(UNIX AND NOT APPLE)
-    get_filename_component(_vellum_qt_lib_dir "${Qt6Core_DIR}/../../../" ABSOLUTE)
+    get_filename_component(_vellum_qt_lib_dir "${Qt6Core_DIR}/../../" ABSOLUTE)
     set_property(TARGET Vellum APPEND PROPERTY INSTALL_RPATH "${_vellum_qt_lib_dir}")
 endif()
 
