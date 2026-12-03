@@ -69,6 +69,8 @@ jobs:
         run: ctest --preset linux-debug --output-on-failure --no-tests=error
 
       - name: Install self-contained Linux distribution
+        env:
+          LD_LIBRARY_PATH: ${{ env.QT_ROOT_DIR }}/lib:${{ env.LD_LIBRARY_PATH }}
         run: cmake --install build/linux-debug --prefix "$GITHUB_WORKSPACE/build/package/linux"
 
       - name: Verify Linux runtime bundle
