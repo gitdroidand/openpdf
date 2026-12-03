@@ -6,6 +6,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <limits.h>
 #include <string>
 
 namespace openpdf::platform::detail {
@@ -62,8 +63,11 @@ public:
                 if (url == nullptr) continue;
                 CFStringRef path = CFURLCopyFileSystemPath(url, kCFURLPOSIXPathStyle);
                 if (path != nullptr) {
-                    const char* utf8 = CFStringGetCStringPtr(path, kCFStringEncodingUTF8);
-                    if (utf8 != nullptr && std::string(utf8).ends_with(".app")) found = true;
+                    char buffer[PATH_MAX]{};
+                    if (CFStringGetCString(path, buffer, sizeof(buffer), kCFStringEncodingUTF8) &&
+                        std::string(buffer).ends_with(".app")) {
+                        found = true;
+                    }
                     CFRelease(path);
                 }
                 if (found) break;
