@@ -103,36 +103,22 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
 
-          $candidates = @("tools_mingw1310", "tools_mingw1400", "tools_mingw1420", "tools_mingw1120")
-          $installed = $false
+          # Qt 6.12 is built with MinGW-w64 15.1.0. The Qt repository
+          # publishes this as tools_mingw / qt.tools.win64_mingw1510.
+          python -m aqt list-tool windows desktop tools_mingw
+          if ($LASTEXITCODE -ne 0) { throw "Unable to query available MinGW toolchains." }
 
-          foreach ($tool in $candidates) {
-              Write-Host "Trying $tool"
-
-              python -m aqt install-tool windows desktop $tool -O C:\Qt
-
-              if ($LASTEXITCODE -eq 0) {
-                  $installed = $true
-                  Write-Host "Installed $tool"
-                  break
-              }
-
-              Write-Warning "$tool is not available, trying next."
-          }
-
-          if (!$installed) {
-              throw "No MinGW tool could be installed. See the aqt list-tool output above."
-          }
+          python -m aqt install-tool -O C:\Qt windows desktop tools_mingw qt.tools.win64_mingw1510
+          if ($LASTEXITCODE -ne 0) { throw "MinGW-w64 15.1.0 installation failed." }
 
           $gxx = Get-ChildItem -Path C:\Qt\Tools -Filter g++.exe -File -Recurse |
               Select-Object -First 1
 
           if ($null -eq $gxx) {
-              throw "g++.exe not found under C:\Qt\Tools"
+              throw "g++.exe not found under C:\Qt\Tools after installing MinGW 15.1.0"
           }
 
           $bin = $gxx.Directory.FullName
-
           foreach ($exe in @("gcc.exe", "dlltool.exe")) {
               if (!(Test-Path (Join-Path $bin $exe))) {
                   throw "$exe is missing from $bin"
