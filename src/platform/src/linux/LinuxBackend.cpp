@@ -123,7 +123,7 @@ public:
     bool isRegisteredForCurrentUser() const override {
         const QString desktopFile = applicationsDirectory() + QLatin1Char('/') +
                                     QString::fromLatin1(kDesktopFileName);
-        if (!QFileInfo::isFile(desktopFile)) return false;
+        if (!QFileInfo(desktopFile).isFile()) return false;
         QFile file(mimeAppsPath());
         if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
         return addedPdfAssociations(
