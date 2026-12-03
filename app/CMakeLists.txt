@@ -29,9 +29,25 @@ install(TARGETS Vellum
     RUNTIME DESTINATION bin
 )
 
-qt_generate_deploy_app_script(
-    TARGET Vellum
-    OUTPUT_SCRIPT vellum_deploy_script
-    NO_UNSUPPORTED_PLATFORM_ERROR
-)
+if(APPLE)
+    qt_generate_deploy_app_script(
+        TARGET Vellum
+        OUTPUT_SCRIPT vellum_deploy_script
+        NO_UNSUPPORTED_PLATFORM_ERROR
+    )
+else()
+    # Explicitly generate qt.conf so the executable finds bundled libraries
+    # and plugins from the install tree instead of the build machine's Qt.
+    qt6_generate_deploy_script(
+        TARGET Vellum
+        OUTPUT_SCRIPT vellum_deploy_script
+        CONTENT "
+            qt_deploy_runtime_dependencies(
+                EXECUTABLE \"\${QT_DEPLOY_BIN_DIR}/$<TARGET_FILE_NAME:Vellum>\"
+                GENERATE_QT_CONF
+                VERBOSE
+            )
+        "
+    )
+endif()
 install(SCRIPT ${vellum_deploy_script})
