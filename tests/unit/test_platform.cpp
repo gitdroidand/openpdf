@@ -203,7 +203,9 @@ private slots:
         if (!appExecutable.isEmpty()) {
             const auto registration = services.fileAssociation->registerForCurrentUser(
                 std::filesystem::path(appExecutable.toStdString()));
-            QVERIFY2(registration.has_value(), "Launch Services registration failed.");
+            QVERIFY2(registration.has_value(),
+                     qPrintable(QStringLiteral("Launch Services registration failed: %1 (OSStatus)")
+                                    .arg(QString::fromStdString(registration.error().context))));
             QVERIFY(services.fileAssociation->isRegisteredForCurrentUser());
         } else {
             const auto invalidBundle = services.fileAssociation->registerForCurrentUser(
