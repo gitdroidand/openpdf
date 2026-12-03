@@ -1,4 +1,3 @@
-#import <AppKit/AppKit.h>
 #import <CoreServices/CoreServices.h>
 #import <Foundation/Foundation.h>
 
@@ -14,9 +13,9 @@ namespace {
 
 NSString* nsString(const std::filesystem::path& path) {
     const std::string utf8 = path.string();
-    return [[NSString alloc] initWithBytes:utf8.data()
-                                    length:utf8.size()
-                                  encoding:NSUTF8StringEncoding];
+    return [NSString stringWithBytes:utf8.data()
+                                length:utf8.size()
+                              encoding:NSUTF8StringEncoding];
 }
 
 std::string utf8String(NSString* value) {
