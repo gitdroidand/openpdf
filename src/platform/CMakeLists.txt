@@ -14,24 +14,19 @@ add_library(openpdf_platform STATIC
 
 if(WIN32)
     target_sources(openpdf_platform PRIVATE src/windows/WindowsBackend.cpp)
+elseif(UNIX AND NOT APPLE)
+    target_sources(openpdf_platform PRIVATE src/linux/LinuxBackend.cpp)
 else()
     target_sources(openpdf_platform PRIVATE src/stub/StubBackend.cpp)
 endif()
 
 target_include_directories(openpdf_platform
-    PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/include
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
+    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src
 )
 
 target_link_libraries(openpdf_platform
-    PUBLIC
-        openpdf_core
-        Qt6::Core
-        Qt6::Gui
-        Qt6::Widgets
-        Qt6::Network
+    PUBLIC openpdf_core Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network
 )
 
 if(WIN32)
