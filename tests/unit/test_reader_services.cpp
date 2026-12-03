@@ -501,7 +501,7 @@ private slots:
         QCOMPARE(model.data(model.index(3, 0), ui::PageListModel::PageIndexRole).toInt(), 3);
 
         QSignalSpy loaded(&model, &ui::PageListModel::thumbnailLoaded);
-        model.data(model.index(3, 0), Qt::DecorationRole);
+        (void)model.data(model.index(3, 0), Qt::DecorationRole);
         QVERIFY(loaded.wait(3000));
         QVERIFY(cache->getShared(keyFor("page-model-doc", 3, true)));
         QCOMPARE(document->pageSizesCalls.load(std::memory_order_relaxed), 0);
