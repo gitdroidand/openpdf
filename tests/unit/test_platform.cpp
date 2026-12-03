@@ -139,10 +139,10 @@ private slots:
         const QString mimeApps = configHome.filePath(QStringLiteral("mimeapps.list"));
         QFile mimeFile(mimeApps);
         QVERIFY(mimeFile.open(QIODevice::WriteOnly | QIODevice::Text));
-        mimeFile.write("[Default Applications]\\n"
-                       "application/pdf=existing-default.desktop;\\n"
-                       "[Added Associations]\\n"
-                       "application/pdf=existing-association.desktop;\\n");
+        mimeFile.write("[Default Applications]\n"
+                       "application/pdf=existing-default.desktop;\n"
+                       "[Added Associations]\n"
+                       "application/pdf=existing-association.desktop;\n");
         mimeFile.close();
 
         const auto executable = std::filesystem::path(
