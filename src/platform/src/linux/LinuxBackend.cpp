@@ -1,16 +1,15 @@
 #include "PlatformBackend.hpp"
 
-#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
-#include <QSettings>
 #include <QStandardPaths>
-#include <QUrl>
+#include <QStringList>
 
 namespace openpdf::platform::detail {
 namespace {
+constexpr auto kDesktopFileName = "vellum.desktop";
 
 QString nativePath(const std::filesystem::path& path) {
     const auto bytes = path.u8string();
@@ -18,37 +17,134 @@ QString nativePath(const std::filesystem::path& path) {
                              static_cast<qsizetype>(bytes.size()));
 }
 
+QString applicationsDirectory() {
+    return QDir::homePath() + QStringLiteral("/.local/share/applications");
+}
+
+QString mimeAppsPath() {
+    return QDir::homePath() + QStringLiteral("/.config/mimeapps.list");
+}
+
+QStringList addedPdfAssociations(const QStringList& lines) {
+    bool inSection = false;
+    for (const QString& line : lines) {
+        const QString trimmed = line.trimmed();
+        if (trimmed.startsWith(QLatin1Char('[')) && trimmed.endsWith(QLatin1Char(']'))) {
+            inSection = trimmed == QStringLiteral("[Added Associations]");
+            continue;
+        }
+        if (!inSection || trimmed.isEmpty() || trimmed.startsWith(QLatin1Char('#'))) continue;
+        const qsizetype equals = trimmed.indexOf(QLatin1Char('='));
+        if (equals < 0 || trimmed.left(equals).trimmed() != QStringLiteral("application/pdf")) continue;
+        QStringList values = trimmed.mid(equals + 1).split(QLatin1Char(';'), Qt::SkipEmptyParts);
+        for (QString& value : values) value = value.trimmed();
+        values.removeAll(QString());
+        return values;
+    }
+    return {};
+}
+
+// XDG mimeapps.list uses semicolon-delimited lists. QSettings' INI string-list
+// encoding is not compatible, so update only this key and preserve other data.
+bool updateAddedPdfAssociation(const QString& desktopId) {
+    const QString configDirectory = QDir::homePath() + QStringLiteral("/.config");
+    if (!QDir().mkpath(configDirectory)) return false;
+
+    QFile file(mimeAppsPath());
+    QStringList lines;
+    bool hadTrailingNewline = false;
+    if (file.exists()) {
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
+        const QByteArray original = file.readAll();
+        hadTrailingNewline = original.endsWith('\n');
+        lines = QString::fromUtf8(original).split(QLatin1Char('\n'));
+        if (hadTrailingNewline && !lines.isEmpty()) lines.removeLast();
+        file.close();
+    }
+
+    qsizetype sectionStart = -1;
+    qsizetype sectionEnd = lines.size();
+    qsizetype associationLine = -1;
+    bool inSection = false;
+    for (qsizetype i = 0; i < lines.size(); ++i) {
+        const QString trimmed = lines.at(i).trimmed();
+        if (trimmed.startsWith(QLatin1Char('[')) && trimmed.endsWith(QLatin1Char(']'))) {
+            if (inSection) { sectionEnd = i; break; }
+            if (trimmed == QStringLiteral("[Added Associations]")) {
+                sectionStart = i;
+                inSection = true;
+            }
+            continue;
+        }
+        if (inSection && !trimmed.isEmpty() && !trimmed.startsWith(QLatin1Char('#'))) {
+            const qsizetype equals = trimmed.indexOf(QLatin1Char('='));
+            if (equals >= 0 && trimmed.left(equals).trimmed() == QStringLiteral("application/pdf"))
+                associationLine = i;
+        }
+    }
+
+    QStringList values = addedPdfAssociations(lines);
+    values.removeAll(desktopId);
+    values.prepend(desktopId);
+    const QString entry = QStringLiteral("application/pdf=") +
+                          values.join(QLatin1Char(';')) + QLatin1Char(';');
+
+    if (sectionStart < 0) {
+        if (!lines.isEmpty() && !lines.back().isEmpty()) lines.append(QString());
+        lines.append(QStringLiteral("[Added Associations]"));
+        lines.append(entry);
+    } else if (associationLine >= 0) {
+        lines[associationLine] = entry;
+    } else {
+        lines.insert(sectionEnd, entry);
+    }
+
+    QByteArray output = lines.join(QLatin1Char('\n')).toUtf8();
+    if (hadTrailingNewline || !output.isEmpty()) output.append('\n');
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) return false;
+    const bool written = file.write(output) == output.size() && file.flush();
+    file.close();
+    return written;
+}
+
+QString escapeDesktopExecArgument(QString value) {
+    value.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    value.replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    value.replace(QChar(96), QString(QChar(92)) + QChar(96));
+    value.replace(QLatin1Char('$'), QStringLiteral("\\$"));
+    value.replace(QLatin1Char('%'), QStringLiteral("%%"));
+    return value;
+}
+
 class LinuxFileAssociation final : public IFileAssociation {
 public:
     bool isSupported() const noexcept override { return true; }
 
     bool isRegisteredForCurrentUser() const override {
-        const QString applications = QDir::homePath() + QStringLiteral("/.local/share/applications");
-        const QString desktopFile = applications + QStringLiteral("/vellum.desktop");
-        if (!QFileInfo::exists(desktopFile)) return false;
-        QSettings mimeApps(QDir::homePath() + QStringLiteral("/.config/mimeapps.list"),
-                           QSettings::IniFormat);
-        mimeApps.beginGroup(QStringLiteral("Added Associations"));
-        return mimeApps.value(QStringLiteral("application/pdf")).toStringList()
-            .contains(QStringLiteral("vellum.desktop"));
+        const QString desktopFile = applicationsDirectory() + QLatin1Char('/') +
+                                    QString::fromLatin1(kDesktopFileName);
+        if (!QFileInfo::isFile(desktopFile)) return false;
+        QFile file(mimeAppsPath());
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) return false;
+        return addedPdfAssociations(
+            QString::fromUtf8(file.readAll()).split(QLatin1Char('\n')))
+            .contains(QString::fromLatin1(kDesktopFileName));
     }
 
     core::VoidResult registerForCurrentUser(const std::filesystem::path& executablePath) override {
-        const QString executable = nativePath(executablePath);
+        const QString executable = QFileInfo(nativePath(executablePath)).absoluteFilePath();
         if (executable.isEmpty() || !QFileInfo(executable).isExecutable()) {
             return std::unexpected(core::Error::make(
-                core::ErrorCode::InvalidArgument, "Vellum executable path is invalid.", executable.toStdString()));
+                core::ErrorCode::InvalidArgument, "Vellum executable path is invalid.",
+                executable.toStdString()));
         }
 
-        const QString applications = QDir::homePath() + QStringLiteral("/.local/share/applications");
+        const QString applications = applicationsDirectory();
         if (!QDir().mkpath(applications)) {
             return std::unexpected(core::Error::make(
                 core::ErrorCode::FileAccessDenied, "Cannot create the user's applications directory."));
         }
 
-        QString escaped = executable;
-        escaped.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
-        escaped.replace(QLatin1Char('"'), QStringLiteral("\\\""));
         const QString desktopContent =
             QStringLiteral("[Desktop Entry]\n"
                            "Type=Application\n"
@@ -58,34 +154,23 @@ public:
                            "Terminal=false\n"
                            "Categories=Office;Viewer;\n"
                            "MimeType=application/pdf;\n")
-                .arg(escaped);
-        QFile desktopFile(applications + QStringLiteral("/vellum.desktop"));
+                .arg(escapeDesktopExecArgument(executable));
+        QFile desktopFile(applications + QLatin1Char('/') + QString::fromLatin1(kDesktopFileName));
+        const QByteArray desktopBytes = desktopContent.toUtf8();
         if (!desktopFile.open(QIODevice::WriteOnly | QIODevice::Truncate) ||
-            desktopFile.write(desktopContent.toUtf8()) != desktopContent.toUtf8().size()) {
+            desktopFile.write(desktopBytes) != desktopBytes.size() || !desktopFile.flush()) {
             return std::unexpected(core::Error::make(
                 core::ErrorCode::FileAccessDenied, "Cannot write Vellum desktop entry."));
         }
         desktopFile.close();
 
-        const QString configDir = QDir::homePath() + QStringLiteral("/.config");
-        if (!QDir().mkpath(configDir)) {
+        if (!updateAddedPdfAssociation(QString::fromLatin1(kDesktopFileName))) {
             return std::unexpected(core::Error::make(
-                core::ErrorCode::FileAccessDenied, "Cannot create the user's configuration directory."));
-        }
-        QSettings mimeApps(configDir + QStringLiteral("/mimeapps.list"), QSettings::IniFormat);
-        mimeApps.beginGroup(QStringLiteral("Added Associations"));
-        QStringList associations = mimeApps.value(QStringLiteral("application/pdf")).toStringList();
-        if (!associations.contains(QStringLiteral("vellum.desktop")))
-            associations.prepend(QStringLiteral("vellum.desktop"));
-        mimeApps.setValue(QStringLiteral("application/pdf"), associations);
-        mimeApps.endGroup();
-        mimeApps.sync();
-        if (mimeApps.status() != QSettings::NoError) {
-            return std::unexpected(core::Error::make(
-                core::ErrorCode::FileAccessDenied, "Cannot update the user's MIME associations."));
+                core::ErrorCode::FileAccessDenied, "Cannot update the user's XDG MIME associations."));
         }
 
-        QProcess::startDetached(QStringLiteral("update-desktop-database"), {applications});
+        const QString updater = QStandardPaths::findExecutable(QStringLiteral("update-desktop-database"));
+        if (!updater.isEmpty()) QProcess::startDetached(updater, {applications});
         return {};
     }
 };
@@ -100,13 +185,15 @@ public:
         const QString path = nativePath(filePath);
         if (path.isEmpty() || !QFileInfo::exists(path)) {
             return std::unexpected(core::Error::make(
-                core::ErrorCode::InvalidArgument, "The file to trash does not exist.", path.toStdString()));
+                core::ErrorCode::InvalidArgument, "The file to trash does not exist.",
+                path.toStdString()));
         }
         const QString gio = QStandardPaths::findExecutable(QStringLiteral("gio"));
         if (gio.isEmpty()) {
             return std::unexpected(core::Error::make(
                 core::ErrorCode::NotSupported, "The gio utility is unavailable."));
         }
+
         QProcess process;
         process.start(gio, {QStringLiteral("trash"), path});
         if (!process.waitForStarted(2000) || !process.waitForFinished(15000) ||
@@ -120,15 +207,12 @@ public:
         return {};
     }
 };
-
 } // namespace
 
 std::shared_ptr<IFileAssociation> createPlatformFileAssociation() {
     return std::make_shared<LinuxFileAssociation>();
 }
-
 std::shared_ptr<IRecycleBin> createPlatformRecycleBin() {
     return std::make_shared<LinuxRecycleBin>();
 }
-
 } // namespace openpdf::platform::detail
