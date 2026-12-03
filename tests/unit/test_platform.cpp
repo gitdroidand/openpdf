@@ -102,7 +102,13 @@ private slots:
 
         // Do not leave test registrations in the runner's user registry.
         RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\Vellum.pdf");
-        RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\.pdf\\OpenWithProgids");
+        HKEY openWithKey = nullptr;
+        if (RegOpenKeyExW(HKEY_CURRENT_USER,
+                          L"Software\\Classes\\.pdf\\OpenWithProgids",
+                          0, KEY_SET_VALUE, &openWithKey) == ERROR_SUCCESS) {
+            RegDeleteValueW(openWithKey, L"Vellum.pdf");
+            RegCloseKey(openWithKey);
+        }
         RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\Classes\\Applications\\Vellum.exe");
 
         QTemporaryDir dir;
