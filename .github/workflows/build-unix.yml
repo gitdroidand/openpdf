@@ -157,6 +157,8 @@ jobs:
           test -x "$app/Contents/MacOS/Vellum"
           test -f "$app/Contents/Frameworks/libpdfium.dylib"
           find "$app/Contents" \( -name 'QtCore.framework' -o -name 'QtWidgets.framework' \) | grep -q .
+          plutil -lint "$app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDocumentTypes:0:LSItemContentTypes:0' "$app/Contents/Info.plist" | grep -Fx 'com.adobe.pdf'
 
       - name: Upload macOS distribution
         uses: actions/upload-artifact@v4
