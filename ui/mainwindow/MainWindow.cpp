@@ -8,7 +8,6 @@
 #include <QCoreApplication>
 #include <QDragEnterEvent>
 #include <QDropEvent>
-#include <QFileDialog>
 #include <QFileInfo>
 #include <QMenu>
 #include <QMenuBar>
@@ -30,22 +29,16 @@ MainWindow::MainWindow(
     ThemeManager* themeManager,
     platform::PlatformServices platform,
     QWidget* parent)
-    : QMainWindow(parent)
-    , docService_(std::move(docService))
-    , libraryService_(std::move(libraryService))
-    , settingsService_(std::move(settingsService))
-    , renderCache_(std::move(renderCache))
-    , renderScheduler_(std::move(renderScheduler))
-    , themeManager_(themeManager)
-    , platform_(std::move(platform)) {
+    : QMainWindow(parent), docService_(std::move(docService)),
+      libraryService_(std::move(libraryService)), settingsService_(std::move(settingsService)),
+      renderCache_(std::move(renderCache)), renderScheduler_(std::move(renderScheduler)),
+      themeManager_(themeManager), platform_(std::move(platform)) {
     setWindowTitle(QStringLiteral("Vellum"));
     resize(1280, 820);
     setAcceptDrops(true);
-
     setupUi();
     setupMenus();
     setupShortcuts();
-
     connect(themeManager_, &ThemeManager::themeChanged, this, &MainWindow::onThemeChanged);
     themeManager_->setTheme(settingsService_->themeMode());
     onThemeChanged(themeManager_->currentTheme());
@@ -56,49 +49,35 @@ void MainWindow::setupUi() {
     tabs_->setTabsClosable(true);
     tabs_->setMovable(true);
     connect(tabs_, &QTabWidget::tabCloseRequested, this, &MainWindow::onTabCloseRequested);
-
-    homeScreen_ = new HomeScreen(
-        docService_,
-        libraryService_,
-        settingsService_,
-        themeManager_,
-        platform_,
-        this);
+    homeScreen_ = new HomeScreen(docService_, libraryService_, settingsService_, themeManager_, platform_, this);
     connect(homeScreen_, &HomeScreen::openFileRequested, this, &MainWindow::openFile);
     tabs_->addTab(homeScreen_, QStringLiteral("Home"));
-
-    // Home tab is not closable
-    if (auto* btn = tabs_->tabBar()->tabButton(0, QTabBar::RightSide)) {
-        btn->hide();
-    }
+    if (auto* btn = tabs_->tabBar()->tabButton(0, QTabBar::RightSide)) btn->hide();
 
     auto* themeBtn = new QToolButton(this);
     themeBtn->setIcon(IconProvider::icon(AppIcon::Theme, themeManager_->tokens().primaryText));
     themeBtn->setToolTip(QStringLiteral("Toggle Light / Dark Theme"));
     connect(themeBtn, &QToolButton::clicked, themeManager_, &ThemeManager::toggleTheme);
     tabs_->setCornerWidget(themeBtn, Qt::TopRightCorner);
-
     setCentralWidget(tabs_);
 }
 
 void MainWindow::setupMenus() {
     auto* fileMenu = menuBar()->addMenu(QStringLiteral("&File"));
-
     auto* openAction = fileMenu->addAction(
         IconProvider::icon(AppIcon::Import, themeManager_->tokens().primaryText),
         QStringLiteral("Open PDF..."));
     openAction->setShortcut(QKeySequence::Open);
     connect(openAction, &QAction::triggered, this, [this]() {
-        const QString path = QFileDialog::getOpenFileName(
-            this, QStringLiteral("Open PDF"), QString(), QStringLiteral("PDF Files (*.pdf)"));
-        if (!path.isEmpty()) openFile(path);
+        if (!platform_.fileDialog) return;
+        const QStringList paths = platform_.fileDialog->selectPdfFiles(this);
+        if (!paths.isEmpty()) openFile(paths.first());
     });
 
     auto* importAction = fileMenu->addAction(QStringLiteral("Import PDF Documents..."));
     connect(importAction, &QAction::triggered, this, [this]() {
         if (homeScreen_) homeScreen_->requestImport();
     });
-
     fileMenu->addSeparator();
     auto* exitAction = fileMenu->addAction(QStringLiteral("Exit"));
     exitAction->setShortcut(QKeySequence::Quit);
@@ -116,9 +95,7 @@ void MainWindow::setupMenus() {
     });
     libraryMenu->addSeparator();
     auto* registerAction = libraryMenu->addAction(QStringLiteral("Register as PDF Application"));
-    registerAction->setToolTip(
-        QStringLiteral("Adds Vellum to the Windows \"Open With\" list without "
-                       "changing your default PDF application."));
+    registerAction->setToolTip(QStringLiteral("Register Vellum as an available PDF application."));
     connect(registerAction, &QAction::triggered, this, &MainWindow::registerPdfHandler);
 
     auto* viewMenu = menuBar()->addMenu(QStringLiteral("&View"));
@@ -129,16 +106,11 @@ void MainWindow::setupMenus() {
 void MainWindow::setupShortcuts() {
     auto* findSc = new QShortcut(QKeySequence::Find, this);
     connect(findSc, &QShortcut::activated, this, [this]() {
-        if (auto* reader = qobject_cast<ReaderView*>(tabs_->currentWidget())) {
-            reader->focusSearch();
-        }
+        if (auto* reader = qobject_cast<ReaderView*>(tabs_->currentWidget())) reader->focusSearch();
     });
-
     auto* escSc = new QShortcut(QKeySequence(Qt::Key_Escape), this);
     connect(escSc, &QShortcut::activated, this, [this]() {
-        if (isFullScreen()) {
-            showNormal();
-        }
+        if (isFullScreen()) showNormal();
     });
 }
 
@@ -149,135 +121,86 @@ void MainWindow::openFile(const QString& filePath) {
                              QStringLiteral("File not found:\n") + filePath);
         return;
     }
-
-    const QString canonical = fi.canonicalFilePath().isEmpty() ? fi.absoluteFilePath()
-                                                               : fi.canonicalFilePath();
+    const QString canonical = fi.canonicalFilePath().isEmpty() ? fi.absoluteFilePath() : fi.canonicalFilePath();
     for (int i = 1; i < tabs_->count(); ++i) {
         auto* reader = qobject_cast<ReaderView*>(tabs_->widget(i));
         if (!reader) continue;
         const QString readerPath = QString::fromStdU16String(reader->filePath().u16string());
         const QFileInfo readerInfo(readerPath);
         const QString readerCanonical = readerInfo.canonicalFilePath().isEmpty()
-                                            ? readerInfo.absoluteFilePath()
-                                            : readerInfo.canonicalFilePath();
-        if (readerCanonical == canonical) {
-            tabs_->setCurrentIndex(i);
-            return;
-        }
+                                            ? readerInfo.absoluteFilePath() : readerInfo.canonicalFilePath();
+        if (readerCanonical == canonical) { tabs_->setCurrentIndex(i); return; }
     }
-
-    const auto u16Path = filePath.toStdU16String();
-    auto res = docService_->openDocument(std::filesystem::path(u16Path));
+    auto res = docService_->openDocument(std::filesystem::path(filePath.toStdU16String()));
     if (!res.has_value()) {
-        QMessageBox::warning(
-            this,
-            QStringLiteral("Cannot Open PDF"),
-            QString::fromStdString(res.error().message));
+        QMessageBox::warning(this, QStringLiteral("Cannot Open PDF"),
+                             QString::fromStdString(res.error().message));
         return;
     }
-
-    auto* reader = new ReaderView(
-        docService_,
-        settingsService_,
-        renderCache_,
-        renderScheduler_,
-        themeManager_,
-        this);
+    auto* reader = new ReaderView(docService_, settingsService_, renderCache_, renderScheduler_, themeManager_, this);
     reader->loadSession(*res);
     connect(reader, &ReaderView::homeRequested, this, [this]() {
         tabs_->setCurrentIndex(0);
         homeScreen_->refresh();
     });
     connect(reader, &ReaderView::fullscreenToggleRequested, this, [this]() {
-        if (isFullScreen()) showNormal();
-        else showFullScreen();
+        if (isFullScreen()) showNormal(); else showFullScreen();
     });
-
     const int idx = tabs_->addTab(reader, fi.fileName());
     tabs_->setCurrentIndex(idx);
     homeScreen_->refresh();
 }
 
 void MainWindow::openFiles(const QStringList& filePaths) {
-    for (const QString& path : filePaths) {
-        openFile(path);
-    }
-    if (!filePaths.isEmpty()) {
-        raise();
-        activateWindow();
-    }
+    for (const QString& path : filePaths) openFile(path);
+    if (!filePaths.isEmpty()) { raise(); activateWindow(); }
 }
 
 void MainWindow::registerPdfHandler() {
     if (!platform_.fileAssociation || !platform_.fileAssociation->isSupported()) {
-        QMessageBox::information(
-            this,
-            QStringLiteral("Register as PDF Application"),
-            QStringLiteral("PDF application registration is not available on this platform."));
+        QMessageBox::information(this, QStringLiteral("Register as PDF Application"),
+                                 QStringLiteral("PDF application registration is not available on this platform."));
         return;
     }
-
     const QString exe = QCoreApplication::applicationFilePath();
-    auto res = platform_.fileAssociation->registerForCurrentUser(
-        std::filesystem::path(exe.toStdU16String()));
+    auto res = platform_.fileAssociation->registerForCurrentUser(std::filesystem::path(exe.toStdU16String()));
     if (!res.has_value()) {
-        QMessageBox::warning(
-            this,
-            QStringLiteral("Register as PDF Application"),
-            QString::fromStdString(res.error().message));
+        QMessageBox::warning(this, QStringLiteral("Register as PDF Application"),
+                             QString::fromStdString(res.error().message));
         return;
     }
     settingsService_->setPdfHandlerRegistrationAttempted(true);
-    QMessageBox::information(
-        this,
-        QStringLiteral("Register as PDF Application"),
-        QStringLiteral("Vellum is now available in the Windows \"Open With\" menu.\n\n"
-                       "Your default PDF application was not changed."));
+    QMessageBox::information(this, QStringLiteral("Register as PDF Application"),
+                             QStringLiteral("Vellum is now registered as an available PDF application. "
+                                            "Your default PDF application was not changed."));
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* event) {
-    if (event->mimeData()->hasUrls()) {
-        event->acceptProposedAction();
-    }
+    if (event->mimeData()->hasUrls()) event->acceptProposedAction();
 }
 
 void MainWindow::dropEvent(QDropEvent* event) {
-    QStringList pdfs;
     QStringList allLocal;
-    for (const QUrl& url : event->mimeData()->urls()) {
-        if (!url.isLocalFile()) continue;
-        const QString local = url.toLocalFile();
-        allLocal << local;
-        if (platform::hasPdfExtension(local)) pdfs << local;
-    }
-
+    for (const QUrl& url : event->mimeData()->urls()) if (url.isLocalFile()) allLocal << url.toLocalFile();
     if (tabs_ && tabs_->currentIndex() == 0 && homeScreen_) {
         event->acceptProposedAction();
         homeScreen_->handleDroppedPaths(allLocal);
         return;
     }
-
     for (const QString& local : allLocal) {
-        if (platform::hasPdfExtension(local)) {
-            openFile(local);
-        } else {
-            QMessageBox::information(
-                this,
-                QStringLiteral("Unsupported File"),
-                QStringLiteral("Only PDF files are supported:\n") + local);
-        }
+        if (platform::hasPdfExtension(local)) openFile(local);
+        else QMessageBox::information(this, QStringLiteral("Unsupported File"),
+                                      QStringLiteral("Only PDF files are supported:\n") + local);
     }
     event->acceptProposedAction();
 }
 
 void MainWindow::onTabCloseRequested(int index) {
     if (index == 0) return;
-    if (auto* reader = qobject_cast<ReaderView*>(tabs_->widget(index))) {
-        reader->saveCurrentPosition();
-    }
-    QWidget* w = tabs_->widget(index);
+    if (auto* reader = qobject_cast<ReaderView*>(tabs_->widget(index))) reader->saveCurrentPosition();
+    QWidget* widget = tabs_->widget(index);
     tabs_->removeTab(index);
-    delete w;
+    delete widget;
 }
 
 void MainWindow::onThemeChanged(core::ThemeMode mode) {
@@ -287,11 +210,8 @@ void MainWindow::onThemeChanged(core::ThemeMode mode) {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
-    for (int i = 1; i < tabs_->count(); ++i) {
-        if (auto* reader = qobject_cast<ReaderView*>(tabs_->widget(i))) {
-            reader->saveCurrentPosition();
-        }
-    }
+    for (int i = 1; i < tabs_->count(); ++i)
+        if (auto* reader = qobject_cast<ReaderView*>(tabs_->widget(i))) reader->saveCurrentPosition();
     QMainWindow::closeEvent(event);
 }
 
