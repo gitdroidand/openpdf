@@ -96,38 +96,51 @@ jobs:
           Add-Content $env:GITHUB_PATH "$qtRoot\bin"
 
       # --------------------------------------------------------
-      # MinGW
+      # MinGW (use the exact Qt-supported toolchain)
       # --------------------------------------------------------
 
-      - name: Install MinGW toolchain
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: true
-          install: mingw-w64-x86_64-gcc
-
-      - name: Verify MinGW toolchain
+      - name: Install Qt-matched MinGW toolchain
         run: |
           $ErrorActionPreference = "Stop"
 
-          $gxx = (Get-Command g++.exe -ErrorAction Stop).Source
-          $gcc = (Get-Command gcc.exe -ErrorAction Stop).Source
-          $dlltool = (Get-Command dlltool.exe -ErrorAction Stop).Source
-          $bin = Split-Path $gxx -Parent
+          # Qt 6.12 documents MinGW-w64 15.1 for Windows x64.
+          # Install Qt's own compiler package instead of floating MSYS2 GCC.
+          python -m aqt install-tool windows desktop tools_mingw qt.tools.win64_mingw1510 -O C:\Qt
+          if ($LASTEXITCODE -ne 0) {
+              throw "Failed to install Qt MinGW-w64 15.1 toolchain."
+          }
 
-          foreach ($tool in @($gcc, $dlltool)) {
+          $mingwRoot = "C:\Qt\Tools\mingw1510_64"
+          $gxx = Join-Path $mingwRoot "bin\g++.exe"
+          $gcc = Join-Path $mingwRoot "bin\gcc.exe"
+          $dlltool = Join-Path $mingwRoot "bin\dlltool.exe"
+
+          foreach ($tool in @($gxx, $gcc, $dlltool)) {
               if (!(Test-Path $tool)) {
-                  throw "Required MinGW tool is missing: $tool"
+                  throw "Required Qt MinGW tool is missing: $tool"
               }
           }
 
-          Add-Content $env:GITHUB_ENV "MINGW_BIN=$bin"
+          Add-Content $env:GITHUB_ENV "MINGW_BIN=$mingwRoot\bin"
           Add-Content $env:GITHUB_ENV "MINGW_DLLTOOL=$dlltool"
           Add-Content $env:GITHUB_ENV "CC=$gcc"
           Add-Content $env:GITHUB_ENV "CXX=$gxx"
+          Add-Content $env:GITHUB_ENV "CMAKE_C_COMPILER=$gcc"
+          Add-Content $env:GITHUB_ENV "CMAKE_CXX_COMPILER=$gxx"
+          Add-Content $env:GITHUB_PATH "$mingwRoot\bin"
 
+          Write-Host "Qt-matched MinGW compiler:"
           & $gxx --version
+          if ($LASTEXITCODE -ne 0) {
+              throw "Unable to execute Qt MinGW C++ compiler."
+          }
 
+          $compilerVersion = (& $gxx -dumpfullversion).Trim()
+          if (!$compilerVersion.StartsWith("15.1.")) {
+              throw "Expected Qt MinGW-w64 15.1.x, found GCC $compilerVersion."
+          }
+
+          Write-Host "Using GCC $compilerVersion from $mingwRoot"
       # --------------------------------------------------------
       # Ninja
       # --------------------------------------------------------
@@ -243,7 +256,12 @@ jobs:
           $pdfium = $env:PDFIUM_DIR.Replace('\', '/')
           $qt = $env:QT_ROOT_DIR.Replace('\', '/')
 
+          $gcc = $env:CMAKE_C_COMPILER.Replace('\', '/')
+          $gxx = $env:CMAKE_CXX_COMPILER.Replace('\', '/')
+
           cmake --preset windows-mingw64-debug `
+              "-DCMAKE_C_COMPILER=$gcc" `
+              "-DCMAKE_CXX_COMPILER=$gxx" `
               "-DPDFium_ROOT=$pdfium" `
               "-DPDFium_INCLUDE_DIR=$pdfium/include" `
               "-DPDFium_LIBRARY=$pdfium/lib/libpdfium.dll.a" `
