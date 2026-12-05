@@ -1,3 +1,8 @@
+// Prevent Windows SDK min/max macros from breaking std::min/std::max.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+
 #include "openpdf/engine/pdfium/PdfiumEngine.hpp"
 #include "openpdf/core/Unicode.hpp"
 #include <fpdf_attachment.h>
