@@ -100,3 +100,9 @@ The suite contains:
 ## PDFium Dependency
 
 The project uses the pinned `bblanchon/pdfium-binaries` release `chromium/8179` (`160.0.8179.0`) for Windows x64. PDFium is dynamically linked and deployed at build time together with required Qt and MinGW runtime dependencies.
+
+## License
+
+Vellum is licensed under the **GNU Affero General Public License v3.0 only (AGPL-3.0-only)**. You may use, study, modify, and redistribute Vellum under the terms of this license. If you modify Vellum and make it available for users to interact with over a network, the AGPL-3.0 network-source provision applies.
+
+The complete license text is available in [`LICENSE`](LICENSE). Third-party dependencies remain subject to their own respective licenses; see [Dependency licensing](docs/licensing/dependencies.md).
