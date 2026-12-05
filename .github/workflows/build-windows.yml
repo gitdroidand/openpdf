@@ -47,7 +47,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           python -m pip install --upgrade pip
           python -m pip install --upgrade pefile
-          python -m pip install --upgrade "aqtinstall==3.3.0"
+          python -m pip install --upgrade "git+https://github.com/miurahr/aqtinstall.git@8e4ea786f8a4f9dc578516738a137dec80a0362c"
           python -m aqt version
 
       - name: Install Qt
