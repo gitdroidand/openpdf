@@ -18,8 +18,8 @@ env:
 
 jobs:
   windows:
-    name: Windows x64 (MinGW)
-    runs-on: windows-latest
+    name: Windows x64 (MSVC 2022)
+    runs-on: windows-2022
 
     defaults:
       run:
@@ -28,6 +28,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -35,114 +39,58 @@ jobs:
       - uses: lukka/get-cmake@latest
 
       # --------------------------------------------------------
-      # aqtinstall
+      # Qt MSVC 2022
       # --------------------------------------------------------
 
       - name: Install aqtinstall
         run: |
           $ErrorActionPreference = "Stop"
-
           python -m pip install --upgrade pip
-          # Qt 6.11+ changed the Windows repository layout. Use the upstream merged fix.
           python -m pip install --upgrade pefile
-          python -m pip install --upgrade "git+https://github.com/miurahr/aqtinstall.git@8e4ea786f8a4f9dc578516738a137dec80a0362c"
+          python -m pip install --upgrade "aqtinstall==3.3.0"
           python -m aqt version
-
-      # --------------------------------------------------------
-      # Qt
-      # --------------------------------------------------------
 
       - name: Install Qt
         run: |
           $ErrorActionPreference = "Stop"
           $qtVersion = $env:WINDOWS_QT_VERSION
-          $qtRoot = "C:\Qt\$qtVersion\mingw_64"
-
-          if (Test-Path "$qtRoot\bin\Qt6Core.dll") {
-              Write-Host "Qt $qtVersion already exists in cache."
-              exit 0
-          }
-
-          $installed = $false
-          for ($attempt = 1; $attempt -le 5; $attempt++) {
-              Write-Host "Installing Qt $qtVersion (attempt $attempt/5)..."
-              python -m aqt install-qt windows desktop $qtVersion win64_mingw -m qtimageformats -O C:\Qt
-
-              if ($LASTEXITCODE -eq 0 -and (Test-Path "$qtRoot\bin\Qt6Core.dll")) {
-                  $installed = $true
-                  break
-              }
-
-              if ($attempt -lt 5) {
-                  Write-Warning "Qt download failed; retrying after 15 seconds."
-                  Start-Sleep -Seconds 15
-              }
-          }
-
-          if (!$installed) {
-              throw "Qt $qtVersion installation failed after 5 attempts."
-          }
-
-      - name: Verify Qt installation
-        run: |
-          $ErrorActionPreference = "Stop"
-          $qtRoot = "C:\Qt\$env:WINDOWS_QT_VERSION\mingw_64"
+          $qtRoot = "C:\Qt\$qtVersion\msvc2022_64"
 
           if (!(Test-Path "$qtRoot\bin\Qt6Core.dll")) {
-              throw "Qt6Core.dll not found in $qtRoot"
+              python -m aqt install-qt windows desktop $qtVersion win64_msvc2022_64 -m qtimageformats -O C:\Qt
+              if ($LASTEXITCODE -ne 0) {
+                  throw "Qt $qtVersion MSVC 2022 installation failed."
+              }
+          }
+
+          if (!(Test-Path "$qtRoot\bin\Qt6Core.dll")) {
+              throw "Qt MSVC 2022 installation did not produce Qt6Core.dll."
           }
 
           Add-Content $env:GITHUB_ENV "QT_ROOT_DIR=$qtRoot"
           Add-Content $env:GITHUB_PATH "$qtRoot\bin"
 
-      # --------------------------------------------------------
-      # MinGW
-      # --------------------------------------------------------
-
-      - name: Discover Qt MinGW tool variants
-        run: |
-          $ErrorActionPreference = "Stop"
-          Write-Host "Available aqt MinGW tool variants:"
-          python -m aqt list-tool windows desktop tools_mingw -l
-          if ($LASTEXITCODE -ne 0) {
-              throw "aqt could not query available MinGW tool variants."
-          }
-
-      - name: Install MinGW toolchain
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: true
-          install: mingw-w64-x86_64-gcc
-
-      - name: Verify MinGW toolchain
+      - name: Verify MSVC and Qt toolchain
         run: |
           $ErrorActionPreference = "Stop"
 
-          $gxx = (Get-Command g++.exe -ErrorAction Stop).Source
-          $gcc = (Get-Command gcc.exe -ErrorAction Stop).Source
-          $dlltool = (Get-Command dlltool.exe -ErrorAction Stop).Source
-          $bin = Split-Path $gxx -Parent
+          $cl = (Get-Command cl.exe -ErrorAction Stop).Source
+          $link = (Get-Command link.exe -ErrorAction Stop).Source
+          $qt = Join-Path $env:QT_ROOT_DIR "bin"
 
-          foreach ($tool in @($gcc, $dlltool)) {
-              if (!(Test-Path $tool)) {
-                  throw "Required MinGW tool is missing: $tool"
-              }
+          Write-Host "MSVC compiler: $cl"
+          & cl.exe
+          if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne 2) {
+              throw "MSVC compiler could not be executed."
           }
 
-          Add-Content $env:GITHUB_ENV "MINGW_BIN=$bin"
-          Add-Content $env:GITHUB_ENV "MINGW_DLLTOOL=$dlltool"
-          Add-Content $env:GITHUB_ENV "CC=$gcc"
-          Add-Content $env:GITHUB_ENV "CXX=$gxx"
-
-          Write-Host "Compiler selected by PATH: $gxx"
-          & $gxx --version
-          if ($LASTEXITCODE -ne 0) {
-              throw "Unable to execute MinGW C++ compiler."
+          if (!(Test-Path (Join-Path $qt "windeployqt.exe"))) {
+              throw "windeployqt.exe is missing from the Qt installation."
           }
 
-          Write-Host "GCC full version: $(& $gxx -dumpfullversion)"
-          Write-Host "GCC target: $(& $gxx -dumpmachine)"
+          Write-Host "MSVC linker: $link"
+          Write-Host "Qt root: $env:QT_ROOT_DIR"
+
       # --------------------------------------------------------
       # Ninja
       # --------------------------------------------------------
@@ -201,51 +149,12 @@ jobs:
 
           if (!(Test-Path "$dir\bin\pdfium.dll")) { throw "pdfium.dll not found." }
           if (!(Test-Path "$dir\include\fpdfview.h")) { throw "PDFium headers not found." }
+          if (!(Test-Path "$dir\lib\pdfium.dll.lib")) {
+              throw "PDFium MSVC import library (pdfium.dll.lib) not found."
+          }
 
           Add-Content $env:GITHUB_ENV "PDFIUM_DIR=$dir"
           Add-Content $env:GITHUB_PATH "$dir\bin"
-
-      - name: Generate PDFium MinGW import library
-        run: |
-          $ErrorActionPreference = "Stop"
-
-          $dll = Join-Path $env:PDFIUM_DIR "bin\pdfium.dll"
-          $defFile = Join-Path $env:PDFIUM_DIR "pdfium.def"
-          $libDir = Join-Path $env:PDFIUM_DIR "lib"
-          $importLib = Join-Path $libDir "libpdfium.dll.a"
-          New-Item -ItemType Directory -Force $libDir | Out-Null
-
-          $script = Join-Path $env:RUNNER_TEMP "gen_def.py"
-
-          @'
-          import sys
-          import pefile
-
-          pe = pefile.PE(sys.argv[1])
-          names = sorted({s.name.decode("ascii") for s in pe.DIRECTORY_ENTRY_EXPORT.symbols if s.name})
-
-          if not names:
-              raise RuntimeError("PDFium DLL has no named exports.")
-
-          with open(sys.argv[2], "w", encoding="ascii", newline="\n") as f:
-              f.write("LIBRARY pdfium.dll\nEXPORTS\n")
-              for n in names:
-                  f.write(f"    {n}\n")
-
-          print(f"Generated {len(names)} exports.")
-          '@ | Set-Content -Path $script -Encoding utf8
-
-          python $script $dll $defFile
-          if ($LASTEXITCODE -ne 0) { throw "Export extraction failed." }
-
-          & $env:MINGW_DLLTOOL --machine i386:x86-64 --input-def $defFile --dllname pdfium.dll --output-lib $importLib
-          if ($LASTEXITCODE -ne 0) { throw "dlltool failed." }
-
-          if (!(Test-Path $importLib) -or (Get-Item $importLib).Length -lt 1000) {
-              throw "Import library is missing or too small."
-          }
-
-          Write-Host "Import library: $importLib"
 
       # --------------------------------------------------------
       # Configure / Build / Test
@@ -258,16 +167,13 @@ jobs:
           $pdfium = $env:PDFIUM_DIR.Replace('\', '/')
           $qt = $env:QT_ROOT_DIR.Replace('\', '/')
 
-          $gcc = $env:CC.Replace('\', '/')
-          $gxx = $env:CXX.Replace('\', '/')
-
-          cmake --preset windows-mingw64-debug `
-              "-DCMAKE_C_COMPILER=$gcc" `
-              "-DCMAKE_CXX_COMPILER=$gxx" `
+          cmake -S . -B build/windows-msvc2022-debug -G Ninja `
+              -DCMAKE_BUILD_TYPE=Debug `
+              -DOPENPDF_BUILD_TESTS=ON `
+              "-DCMAKE_PREFIX_PATH=$qt" `
               "-DPDFium_ROOT=$pdfium" `
               "-DPDFium_INCLUDE_DIR=$pdfium/include" `
-              "-DPDFium_LIBRARY=$pdfium/lib/libpdfium.dll.a" `
-              "-DCMAKE_PREFIX_PATH=$qt"
+              "-DPDFium_LIBRARY=$pdfium/lib/pdfium.dll.lib"
 
           if ($LASTEXITCODE -ne 0) {
               throw "CMake configure failed with exit code $LASTEXITCODE."
@@ -277,7 +183,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
 
-          cmake --build --preset windows-mingw64-debug --parallel
+          cmake --build build/windows-msvc2022-debug --parallel
 
           if ($LASTEXITCODE -ne 0) {
               throw "Build failed with exit code $LASTEXITCODE."
@@ -287,7 +193,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
 
-          ctest --preset windows-mingw64-debug --output-on-failure --no-tests=error
+          ctest --test-dir build/windows-msvc2022-debug --output-on-failure --no-tests=error
 
           if ($LASTEXITCODE -ne 0) {
               throw "Tests failed with exit code $LASTEXITCODE."
@@ -295,7 +201,7 @@ jobs:
 
       - name: Install self-contained Windows distribution
         run: |
-          cmake --install build/windows-mingw64-debug --prefix build/package/windows
+          cmake --install build/windows-msvc2022-debug --prefix build/package/windows
           if ($LASTEXITCODE -ne 0) { throw "Windows deployment failed." }
 
       - name: Verify Windows runtime bundle
